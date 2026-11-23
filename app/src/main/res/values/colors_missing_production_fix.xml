@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent_blue_mid">#2D6CFF</color>
+    <color name="chip_background">#182133</color>
+    <color name="surface_input">#121A29</color>
+    <color name="text_tertiary">#8F9BB3</color>
+</resources>

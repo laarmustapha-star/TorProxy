@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "engineVersion": "proxyengine/0.4.0 + tun2proxy/0.7.19-torproxy.1",
+  "sourceSha256": "ce2397b79b41ae83b59d4e52487906d34132f1c67c9834a92d2e7ca5d1776155",
+  "libraries": {
+    "arm64-v8a": "2d18b57c18ba5478d9ffbcd0ac21d176b5f86023dc7451439d3e36a0860cdd71",
+    "armeabi-v7a": "93e6004430421f352bdd39a2209fc70d07a452ca4b9865a79926cd0c60e937d5",
+    "x86": "fd727b29bf87936c6c694d1e29da3c8cffb901ba947cd6f08fbdd300e2b5a0cd",
+    "x86_64": "a07ba5bed31a8416bbadba5cfe4c9d29fb6f32dafba119da58cd240a72c9e014"
+  }
+}

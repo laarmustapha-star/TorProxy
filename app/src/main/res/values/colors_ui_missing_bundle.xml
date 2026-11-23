@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="white_08">#14FFFFFF</color>
+    <color name="white_12">#1FFFFFFF</color>
+    <color name="white_20">#33FFFFFF</color>
+
+    <color name="accent_green">#3DDC84</color>
+    <color name="accent_blue_deep">#173A8F</color>
+    <color name="accent_overlay">#142D6CFF</color>
+
+    <color name="surface_elevated">#161D2D</color>
+    <color name="stroke_bright">#66FFFFFF</color>
+
+    <color name="fab_start">#2D6CFF</color>
+    <color name="fab_end">#4C8DFF</color>
+    <color name="fab_start_on">#10B981</color>
+    <color name="fab_end_on">#22C55E</color>
+</resources>

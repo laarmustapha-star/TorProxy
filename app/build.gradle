@@ -1,0 +1,178 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.example.proxyclient'
+    compileSdk 35
+    ndkVersion "26.3.11579264"
+
+    defaultConfig {
+        applicationId "com.holalaa.torproxy"
+        minSdk 26
+        targetSdk 35
+        versionCode 6
+        versionName "1.6.0"
+        vectorDrawables {
+            useSupportLibrary true
+        }
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        javaCompileOptions {
+            annotationProcessorOptions {
+                arguments += ["room.schemaLocation": "$projectDir/schemas".toString()]
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            buildConfigField "boolean", "NATIVE_ENGINE_REQUIRED", "false"
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles(
+                    getDefaultProguardFile('proguard-android-optimize.txt'),
+                    'proguard-rules.pro'
+            )
+            buildConfigField "boolean", "NATIVE_ENGINE_REQUIRED", "true"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig true
+        viewBinding true
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += ['src/main/java']
+            jniLibs.srcDirs += ['src/main/jniLibs']
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging false
+        }
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}']
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
+    implementation 'androidx.fragment:fragment:1.8.6'
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.lifecycle:lifecycle-livedata:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-common-java8:2.8.7'
+    implementation 'androidx.room:room-runtime:2.8.4'
+    annotationProcessor 'androidx.room:room-compiler:2.8.4'
+    implementation 'androidx.security:security-crypto:1.0.0'
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+
+    // R8 release fix: Tink references javax.annotation.concurrent.GuardedBy.
+    // Ship the tiny jsr305 annotations jar so release shrinking has the class.
+    implementation 'com.google.code.findbugs:jsr305:3.0.2'
+
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
+}
+
+def osName = System.getProperty('os.name').toLowerCase()
+def isWindows = osName.contains('windows')
+def rustBuildScript = isWindows ? "$rootDir/scripts/build_native_android.ps1" : "$rootDir/scripts/build_native_android.sh"
+def nativeSourceDir = file("$rootDir/native/engine-rs")
+def requiredNativeAbis = ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']
+def buildNativeOnDebug = providers.gradleProperty('buildNativeDebug')
+        .map { it.toBoolean() }
+        .orElse(true)
+        .get()
+
+def missingNativeLibs = {
+    requiredNativeAbis.findAll { abi ->
+        !file("$projectDir/src/main/jniLibs/${abi}/libproxyengine.so").exists()
+    }
+}
+
+tasks.register('verifyNativeLibs') {
+    dependsOn 'buildRustAndroid'
+    doLast {
+        def missing = missingNativeLibs()
+        if (!missing.isEmpty()) {
+            throw new GradleException("Missing native libraries for ABI(s): ${missing.join(', ')}")
+        }
+        exec {
+            workingDir rootDir
+            commandLine(isWindows ? 'python' : 'python3',
+                    "$rootDir/scripts/native_provenance.py", 'verify', rootDir.absolutePath)
+        }
+    }
+}
+
+tasks.register('buildRustAndroid') {
+    onlyIf { buildNativeOnDebug || gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') } }
+    inputs.files(fileTree(nativeSourceDir) {
+        include 'src/**/*.rs', 'Cargo.toml', 'Cargo.lock', 'build.rs'
+    })
+    inputs.files(fileTree("$rootDir/third_party/tun2proxy") {
+        include 'src/**/*.rs', 'Cargo.toml', 'build.rs'
+    })
+    inputs.file("$rootDir/scripts/native_provenance.py")
+    inputs.file("$rootDir/scripts/build_native_android.sh")
+    inputs.file("$rootDir/scripts/build_native_android.ps1")
+    inputs.file("$projectDir/build.gradle")
+    inputs.file(rustBuildScript)
+    outputs.dir("$projectDir/src/main/jniLibs")
+    doLast {
+        if (isWindows) {
+            exec {
+                workingDir rootDir
+                commandLine 'powershell', '-ExecutionPolicy', 'Bypass', '-File', rustBuildScript
+            }
+        } else {
+            exec {
+                workingDir rootDir
+                commandLine 'bash', rustBuildScript
+            }
+        }
+    }
+}
+
+def releaseTaskNames = [
+        'assembleRelease',
+        'bundleRelease',
+        'packageRelease',
+        'mergeReleaseJniLibFolders',
+        'mergeReleaseNativeLibs'
+]
+
+def debugTaskNames = [
+        'assembleDebug',
+        'mergeDebugJniLibFolders',
+        'mergeDebugNativeLibs'
+]
+
+tasks.configureEach { task ->
+    if (releaseTaskNames.contains(task.name)) {
+        task.dependsOn(tasks.named('buildRustAndroid'))
+        task.dependsOn(tasks.named('verifyNativeLibs'))
+    }
+
+    if (debugTaskNames.contains(task.name)) {
+        task.dependsOn(tasks.named('verifyNativeLibs'))
+    }
+}

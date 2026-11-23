@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="connect_on">On</string>
+    <string name="appearance">Appearance</string>
+    <string name="split_tunnel">Allowed apps</string>
+    <string name="always_on_vpn">Always-on VPN</string>
+    <string name="prevent_kill">Prevent kill</string>
+    <string name="open_vpn_settings">Open VPN settings</string>
+    <string name="settings_title">TorProxy settings</string>
+    <string name="always_on_hint">Use system VPN settings to turn on Always-on VPN for TorProxy.</string>
+    <string name="theme_system">System</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_light">Light</string>
+    <string name="loading_apps">Loading apps…</string>
+    <string name="save_selection">Save selection</string>
+    <string name="allowed_apps_hint">Selected apps will use TorProxy. Leave empty to route all apps.</string>
+    <string name="allowed_apps_title">Choose allowed apps</string>
+    <string name="settings_saved">Settings updated.</string>
+    <string name="use_all_apps">All apps will use the tunnel</string>
+    <string name="selected_apps_count">%1$d app(s) selected</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="new_profile">New profile</string>
+    <string name="locked_while_connected">Editing is locked while the tunnel is connecting or active.</string>
+    <color name="warning_amber">#F59E0B</color>
+</resources>
