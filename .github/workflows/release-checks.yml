@@ -22,3 +22,36 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;26.3.11579264' 'platforms;android-35' 'build-tools;35.0.0'
       - name: Test and assemble unsigned release
         run: bash scripts/check_release.sh
+      - name: Save verified unsigned outputs for signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: TorProxy-unsigned-release
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            app/build/outputs/apk/release/app-release-unsigned.apk
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/mapping/release/mapping.txt
+            app/src/main/jniLibs/torproxy-native-build.json
+  android-keystore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare a disposable API 35 emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$sdk/sdkmanager" emulator platform-tools 'platforms;android-35' 'build-tools;35.0.0' 'system-images;android-35;google_apis;x86_64'
+          echo no | "$sdk/avdmanager" create avd --name torproxy-test --package 'system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd torproxy-test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect >/tmp/torproxy-emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 2; done'
+      - name: Test Android encrypted credential storage
+        run: bash gradlew --no-daemon connectedDebugAndroidTest -PbuildNativeDebug=false -Pandroid.testInstrumentationRunnerArguments.class=com.example.proxyclient.security.SecretStoreTest
