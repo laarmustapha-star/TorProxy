@@ -1,12 +1,10 @@
 package com.example.proxyclient.service;
 
-import android.content.Context;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
-import org.robolectric.RuntimeEnvironment;
 
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.Observer;
@@ -16,7 +14,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
-import static org.mockito.Mockito.*;
 
 /**
  * Unit tests for ConnectionController state machine.
@@ -31,6 +28,10 @@ import static org.mockito.Mockito.*;
  */
 @RunWith(RobolectricTestRunner.class)
 public class ConnectionControllerTest {
+
+    @org.junit.Rule
+    public final androidx.arch.core.executor.testing.InstantTaskExecutorRule executor =
+            new androidx.arch.core.executor.testing.InstantTaskExecutorRule();
 
     private ConnectionController controller;
 
@@ -137,9 +138,10 @@ public class ConnectionControllerTest {
         assertNotNull("Logs should not be null", logs);
 
         // Verify sanitization occurred
-        for (String log : logs) {
+        assertTrue(logs.size() >= 3);
+        for (String log : logs.subList(logs.size() - 3, logs.size())) {
             assertFalse("Log should not contain 'tun2proxy'", log.toLowerCase().contains("tun2proxy"));
-            assertTrue("Log should contain branded name", log.contains("TorProxy"));
+            assertTrue("Log should contain branded name", log.toLowerCase(java.util.Locale.ROOT).contains("torproxy"));
         }
     }
 

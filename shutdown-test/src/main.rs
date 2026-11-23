@@ -2,8 +2,13 @@ use ipstack::{IpStack, IpStackConfig, IpStackStream};
 use tokio::io::AsyncWriteExt;
 use std::future::pending;
 fn main() {
-    for shutdown in [false,true,false,true] {
-        let rt=tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    for (multi, shutdown) in [(false,false), (false,true), (true,false), (true,true)] {
+        let mut builder = if multi {
+            let mut b = tokio::runtime::Builder::new_multi_thread();
+            b.worker_threads(2);
+            b
+        } else { tokio::runtime::Builder::new_current_thread() };
+        let rt = builder.enable_all().build().unwrap();
         rt.block_on(async {
             let (mut peer, tun)=tokio::io::duplex(4096);
             let mut stack=IpStack::new(IpStackConfig::default(),tun);

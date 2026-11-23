@@ -2,7 +2,7 @@ package com.example.proxyclient.security;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.junit.runners.JUnit4;
+import org.robolectric.RobolectricTestRunner;
 
 import static org.junit.Assert.*;
 
@@ -15,7 +15,7 @@ import static org.junit.Assert.*;
  * - Wrong passphrase fails decryption appropriately
  * - JSON payloads are handled correctly
  */
-@RunWith(JUnit4.class)
+@RunWith(RobolectricTestRunner.class)
 public class CryptoManagerTest {
 
     private final CryptoManager cryptoManager = new CryptoManager();

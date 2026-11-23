@@ -1,0 +1,24 @@
+name: TorProxy release checks
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned build tools
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;26.3.11579264' 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Test and assemble unsigned release
+        run: bash scripts/check_release.sh

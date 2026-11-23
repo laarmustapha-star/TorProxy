@@ -1,23 +1,16 @@
 package com.example.proxyclient.security;
 
-import android.content.Context;
-import android.content.SharedPreferences;
-
-import androidx.security.crypto.EncryptedSharedPreferences;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
-import org.robolectric.RobolectricTestRunner;
-import org.robolectric.RuntimeEnvironment;
 
 import static org.junit.Assert.*;
-import static org.mockito.Mockito.*;
 
 /**
- * Unit tests for SecretStore credential storage.
+ * Device tests for SecretStore credential storage.
  *
  * These tests verify:
  * - Credentials are saved and retrieved correctly
@@ -25,18 +18,16 @@ import static org.mockito.Mockito.*;
  * - Delete operations work correctly
  * - Different profiles are isolated
  *
- * Note: Uses Robolectric for Android framework mocking
+ * Uses the test APK context to isolate encrypted preferences from real profiles.
  */
-@RunWith(RobolectricTestRunner.class)
+@RunWith(AndroidJUnit4.class)
 public class SecretStoreTest {
 
     private SecretStore secretStore;
-    private Context context;
 
     @Before
     public void setUp() {
-        context = RuntimeEnvironment.getApplication();
-        secretStore = new SecretStore(context);
+        secretStore = new SecretStore(InstrumentationRegistry.getInstrumentation().getContext());
     }
 
     @Test
