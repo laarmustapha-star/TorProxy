@@ -5,6 +5,8 @@ cd "$ROOT_DIR"
 TEST_OUT="$(mktemp -d)"
 trap 'rm -rf "$TEST_OUT"' EXIT
 cargo test --manifest-path native/engine-rs/Cargo.toml --locked -p proxyengine -p tun2proxy --lib
+cargo build --locked --manifest-path shutdown-test/Cargo.toml
+timeout 20s "${CARGO_TARGET_DIR:-shutdown-test/target}/debug/torproxy-shutdown-test"
 curl --fail --location --silent --show-error --max-time 60 \
   https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar \
   -o "$TEST_OUT/json.jar"

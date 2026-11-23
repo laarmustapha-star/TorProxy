@@ -1,0 +1,7 @@
+package android.util;
+public final class Log {
+    public static int d(String a,String b) { return 0; }
+    public static int i(String a,String b) { return 0; }
+    public static int e(String a,String b) { return 0; }
+    public static int e(String a,String b,Throwable t) { return 0; }
+}
