@@ -556,6 +556,8 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
     }
 
     private boolean isSystemLockdownActive() {
+        // Android 8 and 9 do not expose the VPN lockdown query to this service.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
         try {
             return isAlwaysOn() && isLockdownEnabled();
         } catch (Throwable ignored) {

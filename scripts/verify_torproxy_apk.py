@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Check that a TorProxy APK actually packages all four corrected native ABIs."""
+import json
 import sys
 import tempfile
 import zipfile
 from pathlib import Path
-from native_provenance import ABIS, inspect_library
+from native_provenance import ABIS, RECEIPT, inspect_library
 
 def verify(path):
+    receipt = json.loads((Path(__file__).resolve().parents[1] / RECEIPT).read_text())
     with zipfile.ZipFile(path) as archive, tempfile.TemporaryDirectory() as temp:
         for abi in ABIS:
             name = f"lib/{abi}/libproxyengine.so"
@@ -22,8 +24,11 @@ def verify(path):
                 raise ValueError(f"{abi}: native APK member is not aligned to 16 KiB")
             local = Path(temp) / f"{abi}.so"
             local.write_bytes(archive.read(name))
-            inspect_library(local, abi)
-    print("TorProxy APK native verification: PASS (4 ABI versions, ELF and APK alignment)")
+            if archive.namelist().count(name) != 1:
+                raise ValueError(f"{abi}: duplicate APK library")
+            if inspect_library(local, abi) != receipt["libraries"][abi]:
+                raise ValueError(f"{abi}: packaged library differs from native receipt")
+    print("TorProxy APK native verification: PASS (4 ABI versions, receipt hashes, ELF and APK alignment)")
 
 if __name__ == "__main__":
     try:
