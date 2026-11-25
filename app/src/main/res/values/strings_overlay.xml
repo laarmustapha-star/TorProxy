@@ -1,0 +1,5 @@
+<resources>
+    <string name="overlay_title">Show floating Stop button over other apps</string>
+    <string name="overlay_stop">Stop proxy</string>
+    <string name="overlay_permission_missing">Overlay permission is unavailable. You can still stop TorProxy from the app.</string>
+</resources>

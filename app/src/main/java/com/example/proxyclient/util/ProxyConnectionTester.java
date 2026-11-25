@@ -24,12 +24,22 @@ public final class ProxyConnectionTester {
         return test(draft, timeoutMs, new Cancellation());
     }
 
+    public static Result verifyEditorDraft(ProfileDraft draft, int timeoutMs) {
+        return test(draft, timeoutMs, new Cancellation(), true);
+    }
+
     public static Result test(ProfileDraft draft, int timeoutMs, Cancellation cancellation) {
+        return test(draft, timeoutMs, cancellation, false);
+    }
+
+    private static Result test(ProfileDraft draft, int timeoutMs, Cancellation cancellation, boolean strictAuth) {
         try (Socket socket = new Socket()) {
             cancellation.attach(socket);
             socket.connect(new InetSocketAddress(draft.host.trim(), draft.getPortOrDefault()), timeoutMs);
             socket.setSoTimeout(timeoutMs);
-            openTunnel(socket, draft, TEST_HOST, 443);
+            if (strictAuth && draft.authEnabled && !"HTTP".equalsIgnoreCase(draft.proxyType)) {
+                openSocksTunnel(socket, draft, TEST_HOST, 443, true);
+            } else openTunnel(socket, draft, TEST_HOST, 443);
             // Verify traffic through the tunnel, including certificate and hostname.
             // A SOCKS greeting or CONNECT 200 alone cannot establish readiness.
             try (SSLSocket tls = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
@@ -75,7 +85,7 @@ public final class ProxyConnectionTester {
     // Package-visible for loopback protocol tests.
     static void openTunnel(Socket socket, ProfileDraft draft, String host, int port) throws IOException {
         if (com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType) == com.example.proxyclient.engine.ProxyType.HTTP) openHttpTunnel(socket, draft, host, port);
-        else openSocksTunnel(socket, draft, host, port);
+        else openSocksTunnel(socket, draft, host, port, false);
     }
 
     private static void openHttpTunnel(Socket socket, ProfileDraft draft, String host, int port) throws IOException {
@@ -98,10 +108,10 @@ public final class ProxyConnectionTester {
         if (status < 200 || status >= 300) throw error("HTTP proxy rejected CONNECT (status " + status + ").");
     }
 
-    private static void openSocksTunnel(Socket socket, ProfileDraft draft, String host, int port) throws IOException {
+    private static void openSocksTunnel(Socket socket, ProfileDraft draft, String host, int port, boolean strictAuth) throws IOException {
         InputStream input = socket.getInputStream();
         OutputStream output = socket.getOutputStream();
-        output.write(draft.authEnabled ? new byte[]{5, 2, 0, 2} : new byte[]{5, 1, 0});
+        output.write(draft.authEnabled ? (strictAuth ? new byte[]{5, 1, 2} : new byte[]{5, 2, 0, 2}) : new byte[]{5, 1, 0});
         output.flush();
         byte[] reply = readFully(input, 2);
         if (reply[0] != 5) throw error("Invalid SOCKS version.");
@@ -116,7 +126,7 @@ public final class ProxyConnectionTester {
             output.write(pass.length); output.write(pass); output.flush();
             reply = readFully(input, 2);
             if (reply[0] != 1 || reply[1] != 0) throw error("SOCKS proxy rejected authentication.");
-        } else if (method != 0) {
+        } else if (method != 0 || strictAuth) {
             throw error("SOCKS proxy rejected the authentication method.");
         }
         byte[] domain = host.getBytes(StandardCharsets.US_ASCII);

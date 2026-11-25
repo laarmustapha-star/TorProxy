@@ -1,0 +1,1 @@
+<resources><style name="ReferenceIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator"><item name="android:color">@color/ref_pill</item></style><color name="ref_pill">#82C6E8</color></resources>

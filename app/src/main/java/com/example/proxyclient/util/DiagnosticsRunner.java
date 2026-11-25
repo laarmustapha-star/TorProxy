@@ -37,7 +37,7 @@ public final class DiagnosticsRunner {
                 portValidation == null ? "Proxy port is inside the valid range." : portValidation,
                 portValidation == null ? "" : "Use a port between 1 and 65535."));
 
-        boolean dnsValid = Validators.validateOptionalIpv4(draft.dnsResolver) == null;
+        boolean dnsValid = "proxy".equals(draft.dnsResolver) || Validators.validateOptionalIpv4(draft.dnsResolver) == null;
         checks.add(new Check("DNS", dnsValid ? Level.PASS : Level.FAIL,
                 dnsValid ? "DNS override is acceptable." : "DNS override must be a numeric IPv4 resolver or blank.",
                 dnsValid ? "" : "Use a value like 1.1.1.1 or clear the field."));

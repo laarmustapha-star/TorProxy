@@ -19,7 +19,7 @@ import java.util.List;
 public class ConnectionController {
 
     private static volatile ConnectionController INSTANCE;
-    private static final int MAX_LOG_LINES = 200;
+    private static final int MAX_LOG_LINES = 20;
     private static final long CONNECT_REQUEST_DEBOUNCE_MS = 3_000L;
     private static final long DUPLICATE_LOG_SUPPRESS_MS = 1_500L;
 
@@ -170,13 +170,19 @@ public class ConnectionController {
         publishSnapshot(ConnectionSnapshot.idle());
     }
 
+    public synchronized void clearLogs() {
+        logBuffer.clear(); lastLogLine = null;
+        logLinesLiveData.postValue(new ArrayList<>());
+    }
+
     public synchronized void appendLog(String line) {
         if (line == null || line.trim().isEmpty()) {
             return;
         }
         String brandedLine = sanitizeLogLine(line);
         long now = SystemClock.elapsedRealtime();
-        if (brandedLine.equals(lastLogLine) && (now - lastLogElapsedMs) < DUPLICATE_LOG_SUPPRESS_MS) {
+        if (brandedLine.equals(lastLogLine) && ((now - lastLogElapsedMs) < DUPLICATE_LOG_SUPPRESS_MS
+                || brandedLine.startsWith("Proxy CONNECT and verified HTTPS passed."))) {
             return;
         }
         lastLogLine = brandedLine;

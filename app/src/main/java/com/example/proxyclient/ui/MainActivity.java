@@ -64,6 +64,7 @@ public class MainActivity extends AppCompatActivity implements
     private static final String PREFS = "proxyclient_ui";
     private static final String KEY_BATTERY_PROMPT_SHOWN = "battery_prompt_shown";
 
+    private ProxyPages pages;
     private ActivityMainBinding binding;
     private MainViewModel viewModel;
     private SettingsRepository settingsRepository;
@@ -71,10 +72,15 @@ public class MainActivity extends AppCompatActivity implements
     private List<String> pendingExportProfileIds = new ArrayList<>();
     private String pendingExportPassphrase = "";
 
+    private String overlayResumeId;
+    private int overlayPort;
     private final ActivityResultLauncher<Intent> vpnPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                String id = overlayResumeId;
+                overlayResumeId = null;
                 if (result.getResultCode() == RESULT_OK) {
-                    viewModel.requestConnect();
+                    if (id != null) viewModel.resumeSavedProfile(id, overlayPort);
+                    else viewModel.requestConnect();
                 }
             });
 
@@ -100,6 +106,17 @@ public class MainActivity extends AppCompatActivity implements
                 }
             });
 
+    @Override protected void onStart() {
+        super.onStart();
+        com.example.proxyclient.service.OutsideStop.activityVisibility(1);
+        viewModel.refreshSavedOverlayPort();
+    }
+
+    @Override protected void onStop() {
+        com.example.proxyclient.service.OutsideStop.activityVisibility(-1);
+        super.onStop();
+    }
+
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         settingsRepository = new SettingsRepository(this);
@@ -110,32 +127,20 @@ public class MainActivity extends AppCompatActivity implements
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
 
-        if (savedInstanceState == null) {
-            getSupportFragmentManager().beginTransaction()
-                    .replace(R.id.profileEditorContainer, new ProfileEditorFragment())
-                    .replace(R.id.statusContainer, new StatusFragment())
-                    .commitNow();
-        }
-
-        binding.settingsButton.setOnClickListener(v -> showSettingsDialog());
-        binding.developerBadge.setOnClickListener(v -> showSettingsDialog());
-        binding.floatingConnectButton.setOnClickListener(v -> {
-            ConnectionSnapshot snapshot = viewModel.getConnectionSnapshot().getValue();
-            if (snapshot != null && (snapshot.state.canDisconnect())) {
-                com.example.proxyclient.engine.EngineConfig.trace("FLOATING_DISCONNECT_TAP");
-                viewModel.requestDisconnect();
-            } else if (snapshot == null || !snapshot.state.isBusy()) {
-                onConnectPressed();
+        pages = new ProxyPages(this, binding, viewModel, savedInstanceState);
+        openOutsideProfile(getIntent());
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (!pages.back()) { setEnabled(false); getOnBackPressedDispatcher().onBackPressed(); setEnabled(true); }
             }
         });
-
         requestNotificationPermissionIfNeeded();
 
         viewModel.getConnectionSnapshot().observe(this, snapshot -> {
             if (snapshot != null && snapshot.state == ConnectionState.CONNECTED) {
                 maybePromptBatteryOptimisation();
             }
-            renderFloatingConnect(snapshot == null ? com.example.proxyclient.service.ConnectionSnapshot.idle() : snapshot);
+
         });
 
         maybeShowOnboarding();
@@ -148,15 +153,11 @@ public class MainActivity extends AppCompatActivity implements
         }
     }
 
-    private void renderFloatingConnect(ConnectionSnapshot snapshot) {
-        boolean active = snapshot.state.canDisconnect();
-        binding.floatingConnectButton.setText(active ? R.string.connect_on : R.string.connect_off);
-        binding.floatingConnectButton.setIconResource(active ? R.drawable.ic_power_on : R.drawable.ic_power_off);
-        binding.floatingConnectButton.setEnabled(snapshot.state != ConnectionState.DISCONNECTING);
-        binding.floatingConnectButton.setContentDescription(getString(active ? R.string.disconnect : R.string.connect));
-        binding.floatingConnectButton.setAlpha(snapshot.state == ConnectionState.DISCONNECTING ? 0.70f : 1f);
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        pages.save(out);
     }
-
+    void editorDone() { pages.editorDone(); }
     @Override
     public void onConnectPressed() {
         Intent prepareIntent = viewModel.getVpnPrepareIntent();
@@ -228,9 +229,65 @@ public class MainActivity extends AppCompatActivity implements
 
     @Override
     public void onSettingsApplied() {
+        if(pages!=null)pages.refreshSettings();
         applySavedTheme();
         Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show();
         // AppCompat recreates only when the effective night mode changes.
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openOutsideProfile(intent);
+    }
+
+    private void openOutsideProfile(Intent intent) {
+        String id = intent.getStringExtra("outside_profile");
+        if (pages != null && id != null && !id.isEmpty()) {
+            intent.removeExtra("outside_profile");
+            pages.openOutsideProfile(id, intent.getIntExtra("outside_port", 0));
+        }
+    }
+
+    void resumeOutsideProfile(String id, int port) {
+        Intent permission = viewModel.getVpnPrepareIntent();
+        if (permission == null) viewModel.resumeSavedProfile(id, port);
+        else {
+            overlayResumeId = id;
+            overlayPort = port;
+            vpnPermissionLauncher.launch(permission);
+        }
+    }
+
+    void showFloatingControl() {
+        android.content.SharedPreferences prefs = getSharedPreferences(com.example.proxyclient.data.SettingsRepository.PREFS, 0);
+        boolean enabled = prefs.getBoolean("outside_stop", false);
+        boolean granted = android.provider.Settings.canDrawOverlays(this);
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.floating_control_label)
+                .setMessage(R.string.floating_control_help)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (enabled) dialog.setNeutralButton(R.string.floating_control_disable, (d, w) -> {
+            prefs.edit().putBoolean("outside_stop", false).apply();
+            if (pages != null) pages.refreshSettings();
+        });
+        if (!enabled || !granted) dialog.setPositiveButton(granted ? R.string.floating_control_enable : R.string.floating_control_allow, (d, w) -> {
+            prefs.edit().putBoolean("outside_stop", true).apply();
+            if (pages != null) pages.refreshSettings();
+            if (!granted) {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + getPackageName())));
+                } catch (android.content.ActivityNotFoundException ex) {
+                    Toast.makeText(this, R.string.overlay_permission_missing, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        dialog.show();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (pages != null) pages.refreshSettings();
     }
 
     private void showSettingsDialog() {

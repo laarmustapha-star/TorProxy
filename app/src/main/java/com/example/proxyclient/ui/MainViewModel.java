@@ -167,7 +167,10 @@ public class MainViewModel extends AndroidViewModel {
         updateDraft(updated);
     }
 
+    private long profileSelection; // Only read or advanced on the main thread.
+
     public void createNewDraft() {
+        profileSelection++;
         ProfileDraft current = draftLiveData.getValue();
         if (current != null && hasMeaningfulInput(current)) {
             preNewDraftSnapshot = cloneDraft(current);
@@ -215,7 +218,10 @@ public class MainViewModel extends AndroidViewModel {
         }
     }
 
-    public void loadProfile(String id) {
+    public void loadProfile(String id) { loadProfile(id, null); }
+
+    public void loadProfile(String id, @Nullable Runnable onLoaded) {
+        final long ticket = ++profileSelection;
         profileRepository.getById(id, entity -> {
             if (entity == null) {
                 return;
@@ -224,11 +230,17 @@ public class MainViewModel extends AndroidViewModel {
             String password = secretStore.getPassword(entity.id);
             ProfileDraft loaded = ProfileDraft.fromEntity(entity, username, password);
             loaded.allowedApps = splitTunnelStore.getAllowedApps(entity.id);
+            runOnMainThread(() -> {
+                if (ticket != profileSelection) return;
             committedDraft = cloneDraft(loaded);
             newDraftMode = false;
             explicitEditMode = false;
             preNewDraftSnapshot = null;
-            applyDraftState(loaded, () -> profileRepository.markLastUsed(id, null));
+            applyDraftState(loaded, () -> {
+                profileRepository.markLastUsed(id, null);
+                if (onLoaded != null) onLoaded.run();
+            });
+            });
         });
     }
 
@@ -279,6 +291,11 @@ public class MainViewModel extends AndroidViewModel {
                 return;
             }
             profileRepository.upsert(entity, () -> {
+                android.content.SharedPreferences overlay = getApplication().getSharedPreferences(SettingsRepository.PREFS, 0);
+                if (entity.id.equals(overlay.getString("outside_saved_rotation_id", ""))
+                        && entity.port != overlay.getInt("outside_saved_rotation_port", 0)) {
+                    overlay.edit().remove("outside_saved_rotation_id").remove("outside_saved_rotation_port").apply();
+                }
                 if (draft.authEnabled) {
                     secretStore.saveCredentials(entity.id, draft.username, draft.password);
                 } else {
@@ -296,6 +313,24 @@ public class MainViewModel extends AndroidViewModel {
                         callback.onSuccess(saved);
                     }
                 });
+            });
+        });
+    }
+
+    /** Delete the row identified by the gesture, never an asynchronously selected draft. */
+    public void deleteSavedProxy(@NonNull String id) {
+        if (connectionController.getCurrentSnapshot().state.isActive()) return;
+        ProfileDraft d = draftLiveData.getValue();
+        if (d != null && id.equals(d.id)) profileSelection++;
+        profileRepository.delete(id, () -> {
+            secretStore.deleteCredentials(id);
+            splitTunnelStore.delete(id);
+            runOnMainThread(() -> {
+                ProfileDraft now = draftLiveData.getValue();
+                if (now == null || !id.equals(now.id)) return;
+                committedDraft = null; preNewDraftSnapshot = null;
+                explicitEditMode = false; newDraftMode = false;
+                applyDraftState(ProfileDraft.defaults());
             });
         });
     }
@@ -349,7 +384,34 @@ public class MainViewModel extends AndroidViewModel {
 
     private final java.util.concurrent.atomic.AtomicLong userCommand = new java.util.concurrent.atomic.AtomicLong();
 
+    public void resumeSavedProfile(String id, int port) {
+        ProfileDraft current = draftLiveData.getValue();
+        if (current == null || !id.equals(current.id) || connectionController.getCurrentSnapshot().state.isActive()) return;
+        ProfileDraft session = cloneDraft(current);
+        if (port >= 10000 && port <= 20000 && session.name != null && session.name.trim().toLowerCase(java.util.Locale.ROOT).startsWith("dataimpulse")) {
+            session.port = String.valueOf(port);
+        }
+        if (validate(session).isValid()) {
+            userCommand.incrementAndGet();
+            connectionController.requestConnect(getApplication(), session);
+        }
+    }
+
+    public void refreshSavedOverlayPort() {
+        ProfileDraft current = draftLiveData.getValue();
+        if (current == null || committedDraft == null || newDraftMode || explicitEditMode || hasUnsavedChanges(current)) return;
+        android.content.SharedPreferences prefs = getApplication().getSharedPreferences(SettingsRepository.PREFS, 0);
+        int port = prefs.getInt("outside_saved_rotation_port", 0);
+        if (port < 10000 || port > 20000 || !current.id.equals(prefs.getString("outside_saved_rotation_id", ""))) return;
+        if (port == current.getPortOrDefault()) return;
+        ProfileDraft refreshed = cloneDraft(current);
+        refreshed.port = String.valueOf(port);
+        committedDraft = cloneDraft(refreshed);
+        applyDraftState(refreshed);
+    }
+
     public void requestConnect() {
+        refreshSavedOverlayPort();
         final long command = userCommand.incrementAndGet();
         ValidationState state = validateCurrentDraft();
         if (!state.isValid()) {
@@ -358,7 +420,19 @@ public class MainViewModel extends AndroidViewModel {
         saveCurrentDraft(new OperationCallback<ProfileDraft>() {
             @Override
             public void onSuccess(ProfileDraft value) {
-                if (command == userCommand.get()) connectionController.requestConnect(getApplication(), value);
+                if (command != userCommand.get()) return;
+                android.content.SharedPreferences overlay = getApplication().getSharedPreferences(SettingsRepository.PREFS, 0);
+                int stagedPort = overlay.getInt("outside_next_port", 0);
+                if (stagedPort >= 10000 && stagedPort <= 20000
+                        && value.id.equals(overlay.getString("outside_last_profile", ""))
+                        && value.name != null
+                        && value.name.trim().toLowerCase(java.util.Locale.ROOT).startsWith("dataimpulse")) {
+                    ProfileDraft session = cloneDraft(value);
+                    session.port = String.valueOf(stagedPort);
+                    connectionController.requestConnect(getApplication(), session);
+                } else {
+                    connectionController.requestConnect(getApplication(), value);
+                }
             }
 
             @Override
@@ -383,7 +457,7 @@ public class MainViewModel extends AndroidViewModel {
         }
         ProfileDraft testDraft = cloneDraft(draft);
         ioExecutor.execute(() -> {
-            ProxyConnectionTester.Result result = ProxyConnectionTester.test(testDraft, 8_000);
+            ProxyConnectionTester.Result result = ProxyConnectionTester.verifyEditorDraft(testDraft, 8_000);
             if (result.available) {
                 callbackOnSuccess(callback, result);
             } else {
@@ -534,6 +608,7 @@ public class MainViewModel extends AndroidViewModel {
     }
 
     private void loadLastUsedProfile() {
+        final long ticket = ++profileSelection;
         profileRepository.getLastUsed(entity -> {
             if (entity == null) {
                 return;
@@ -542,11 +617,14 @@ public class MainViewModel extends AndroidViewModel {
             String password = secretStore.getPassword(entity.id);
             ProfileDraft loaded = ProfileDraft.fromEntity(entity, username, password);
             loaded.allowedApps = splitTunnelStore.getAllowedApps(entity.id);
+            runOnMainThread(() -> {
+                if (ticket != profileSelection) return;
             committedDraft = cloneDraft(loaded);
             newDraftMode = false;
             explicitEditMode = false;
             preNewDraftSnapshot = null;
             applyDraftState(loaded);
+            });
         });
     }
 
@@ -653,7 +731,7 @@ public class MainViewModel extends AndroidViewModel {
             state.usernameError = Validators.validateRequired(draft.username, "Enter a username or disable authentication");
             state.passwordError = Validators.validateRequired(draft.password, "Enter a password or disable authentication");
         }
-        state.dnsError = Validators.validateOptionalIpv4(draft.dnsResolver);
+        state.dnsError = "proxy".equals(draft.dnsResolver) ? null : Validators.validateOptionalIpv4(draft.dnsResolver);
         if (com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType) != com.example.proxyclient.engine.ProxyType.HTTP && draft.udpGatewayEndpoint != null && !draft.udpGatewayEndpoint.trim().isEmpty()) {
             String value = draft.getUdpGatewayEndpointOrDefault();
             int lastColon = value.lastIndexOf(':');
@@ -687,9 +765,9 @@ public class MainViewModel extends AndroidViewModel {
         } else if (com.example.proxyclient.engine.EngineConfig.usesIproyalSocksCompatibility(
                 com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType), draft.host, draft.forceIproyal)) {
             if (draft.getUdpGatewayEndpointOrDefault().isEmpty()) {
-                runOnMainThread(() -> httpWarningLiveData.setValue("IPRoyal compatibility: IPv4 and local DNS are used. UDP is blocked; browsers can retry over TCP. Configure a UDP relay for apps that require UDP."));
+                runOnMainThread(() -> httpWarningLiveData.setValue("SOCKS5 compatibility: IPv4 and local DNS are used. UDP is blocked; browsers can retry over TCP. Configure a UDP relay for apps that require UDP."));
             } else {
-                runOnMainThread(() -> httpWarningLiveData.setValue("IPRoyal residential SOCKS5 will use the configured UDP relay server for UDP/QUIC fallback."));
+                runOnMainThread(() -> httpWarningLiveData.setValue("SOCKS5 will use the configured UDP relay server for UDP/QUIC fallback."));
             }
         } else {
             runOnMainThread(() -> httpWarningLiveData.setValue(null));

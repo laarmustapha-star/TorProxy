@@ -53,18 +53,46 @@ public class ProfileEditorFragment extends Fragment {
             host = (ProfileEditorHost) requireActivity();
         }
 
+        ((View) binding.settingsQuickButton.getParent()).setVisibility(View.GONE);
+        bindDraft(viewModel.getDraftLiveData().getValue());
         setupListeners();
-        binding.proxyTypeGroup.check(R.id.radioSocks5);
-        binding.splitModeGroup.check(R.id.radioAllApps);
+        binding.protocolMenu.setSimpleItems(new String[]{"SOCKS5","HTTP"});
+        binding.protocolMenu.setOnItemClickListener((parent,item,position,id) ->
+            binding.proxyTypeGroup.check(position==1 ? R.id.radioHttp : R.id.radioSocks5));
+
+
         binding.savedProfilesInput.setThreshold(0);
         binding.advancedContent.setVisibility(View.GONE);
 
+        binding.dnsSelector.setOnClickListener(v -> {
+            if (!binding.dnsInput.isEnabled()) return;
+            new com.google.android.material.dialog.MaterialAlertDialogBuilder(binding.getRoot().getContext())
+                    .setTitle(R.string.proxy_dns_resolution)
+                    .setItems(R.array.proxy_dns_choices, (dialog, which) -> {
+                        if (binding == null) return;
+                        if (which != 2) {
+                            customDns = false;
+                            String address = which == 0 ? "1.1.1.1" : which == 1 ? "8.8.8.8" : "proxy";
+                            binding.dnsInput.setText(address);
+                            renderDnsChoice(address);
+                        }
+                        else {
+                            customDns = true;
+                            renderDnsChoice(valueOf(binding.dnsInput));
+                            if ("proxy".equals(valueOf(binding.dnsInput))) binding.dnsInput.setText("");
+                            binding.dnsInput.requestFocus();
+                            binding.dnsInput.selectAll();
+                            androidx.core.view.WindowCompat.getInsetsController(requireActivity().getWindow(), binding.dnsInput)
+                                    .show(androidx.core.view.WindowInsetsCompat.Type.ime());
+                        }
+                    }).show();
+        });
         binding.advancedHeader.setOnClickListener(v -> toggleAdvanced());
         binding.saveProfileButton.setOnClickListener(v -> viewModel.saveCurrentDraft(() -> {
             hideTestResult();
-            Toast.makeText(requireContext(), R.string.profile_saved, Toast.LENGTH_SHORT).show();
+            if (getActivity() instanceof MainActivity) ((MainActivity)getActivity()).editorDone();
         }));
-        binding.deleteProfileButton.setOnClickListener(v -> viewModel.cancelProfileEditing(this::hideTestResult));
+        binding.deleteProfileButton.setOnClickListener(v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
         binding.newProfileButton.setOnClickListener(v -> {
             hideTestResult();
             if (host != null) {
@@ -92,26 +120,6 @@ public class ProfileEditorFragment extends Fragment {
                 host.onSplitAppsPressed();
             }
         });
-        binding.testProfileButton.setOnClickListener(v -> {
-            binding.testProfileButton.setEnabled(false);
-            binding.testResultCard.setVisibility(View.VISIBLE);
-            binding.testResultTitle.setText(R.string.testing_connection);
-            binding.testResultBody.setText(R.string.testing_connection_body);
-            viewModel.testCurrentDraft(new MainViewModel.OperationCallback<com.example.proxyclient.util.ProxyConnectionTester.Result>() {
-                @Override
-                public void onSuccess(com.example.proxyclient.util.ProxyConnectionTester.Result value) {
-                    binding.testProfileButton.setEnabled(true);
-                    showTestResult(true, value.message);
-                }
-
-                @Override
-                public void onError(String message) {
-                    binding.testProfileButton.setEnabled(true);
-                    showTestResult(false, message);
-                }
-            });
-        });
-
         viewModel.getProfiles().observe(getViewLifecycleOwner(), profiles -> {
             profileOptions.clear();
             if (profiles != null) {
@@ -127,12 +135,12 @@ public class ProfileEditorFragment extends Fragment {
             binding.savedProfilesInput.setAdapter(adapter);
         });
 
-        viewModel.getDraftLiveData().observe(getViewLifecycleOwner(), this::bindDraft);
+        viewModel.getDraftLiveData().observe(getViewLifecycleOwner(), draft -> { bindDraft(draft); scheduleVerification(); });
         viewModel.getEditorUiState().observe(getViewLifecycleOwner(), this::renderEditorUiState);
         viewModel.getValidationState().observe(getViewLifecycleOwner(), state -> {
-            binding.profileNameLayout.setError(state.profileNameError);
-            binding.hostLayout.setError(state.hostError);
-            binding.portLayout.setError(state.portError);
+            binding.profileNameLayout.setError(binding.profileNameInput.length() == 0 ? null : state.profileNameError);
+            binding.hostLayout.setError(binding.hostInput.length() == 0 ? null : state.hostError);
+            binding.portLayout.setError(binding.portInput.length() == 0 ? null : state.portError);
             binding.usernameLayout.setError(state.usernameError);
             binding.passwordLayout.setError(state.passwordError);
             binding.dnsLayout.setError(state.dnsError);
@@ -250,11 +258,13 @@ public class ProfileEditorFragment extends Fragment {
         updateField(binding.usernameInput, draft.username);
         updateField(binding.passwordInput, draft.password);
         updateField(binding.dnsInput, draft.dnsResolver);
+        renderDnsChoice(draft.dnsResolver);
         updateField(binding.udpRelayInput, draft.udpGatewayEndpoint);
         if (!binding.autoReconnectSwitch.isChecked()) {
             binding.autoReconnectSwitch.setChecked(true);
         }
         int expectedType = com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType) == com.example.proxyclient.engine.ProxyType.HTTP ? R.id.radioHttp : R.id.radioSocks5;
+        binding.protocolMenu.setText(expectedType == R.id.radioHttp ? "HTTP" : "SOCKS5", false);
         if (binding.proxyTypeGroup.getCheckedChipId() != expectedType) {
             binding.proxyTypeGroup.check(expectedType);
         }
@@ -286,9 +296,9 @@ public class ProfileEditorFragment extends Fragment {
         if (binding == null || state == null) {
             return;
         }
-        binding.profileActionRow.setVisibility(state.showActions ? View.VISIBLE : View.GONE);
+        binding.profileActionRow.setVisibility(View.GONE);
         binding.saveProfileButton.setText(state.primaryTextRes);
-        binding.deleteProfileButton.setText(state.secondaryTextRes);
+        binding.deleteProfileButton.setContentDescription(getString(android.R.string.cancel));
         binding.saveProfileButton.setEnabled(state.primaryEnabled);
     }
 
@@ -302,10 +312,12 @@ public class ProfileEditorFragment extends Fragment {
         binding.usernameInput.setEnabled(enabled);
         binding.passwordInput.setEnabled(enabled);
         binding.dnsInput.setEnabled(enabled);
+        binding.dnsSelector.setEnabled(enabled);
         binding.udpRelayInput.setEnabled(enabled);
         binding.autoReconnectSwitch.setEnabled(false);
         binding.radioSocks5.setEnabled(enabled);
         binding.radioHttp.setEnabled(enabled);
+        binding.protocolMenu.setEnabled(enabled);
         binding.radioAllApps.setEnabled(enabled);
         binding.radioIncludeApps.setEnabled(enabled);
         binding.radioExcludeApps.setEnabled(enabled);
@@ -316,7 +328,7 @@ public class ProfileEditorFragment extends Fragment {
         binding.exportButton.setEnabled(enabled);
         binding.newProfileButton.setEnabled(enabled);
         binding.advancedHeader.setEnabled(enabled);
-        binding.testProfileButton.setEnabled(enabled);
+
     }
 
     private void pushDraft() {
@@ -399,6 +411,76 @@ public class ProfileEditorFragment extends Fragment {
         binding.savedProfilesInput.setText(label, false);
         bindingDraft = false;
         pendingSavedProfileLabel = label;
+    }
+
+    private boolean customDns;
+    private void renderDnsChoice(String address) {
+        String value = address == null ? "" : address.trim();
+        int choice = !customDns && "proxy".equals(value) ? 3 : customDns ? 2 : value.isEmpty() || "1.1.1.1".equals(value) ? 0
+                : "8.8.8.8".equals(value) ? 1 : 2;
+        binding.dnsSelector.setText(getResources().getStringArray(R.array.proxy_dns_choices)[choice]);
+        binding.dnsLayout.setVisibility(choice == 2 ? View.VISIBLE : View.GONE);
+    }
+
+    private final android.os.Handler checkHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private long checkRevision;
+    private boolean checking;
+    private final Runnable verifyDraft = this::verifyVisibleDraft;
+
+    private void scheduleVerification() {
+        checkRevision++;
+        checkHandler.removeCallbacks(verifyDraft);
+        if (binding == null) return;
+        binding.usernameLayout.setSuffixText(null);
+        binding.passwordLayout.setSuffixText(null);
+        binding.hostLayout.setEndIconMode(com.google.android.material.textfield.TextInputLayout.END_ICON_NONE);
+        binding.portLayout.setEndIconMode(com.google.android.material.textfield.TextInputLayout.END_ICON_NONE);
+        checkHandler.postDelayed(verifyDraft, 900);
+    }
+
+    private void verifyVisibleDraft() {
+        if (binding == null || !binding.getRoot().isShown() || checking
+                || !getViewLifecycleOwner().getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                || !viewModel.validateCurrentDraft().isValid()
+                || !binding.hostInput.isEnabled()) return;
+        checking = true;
+        long revision = checkRevision;
+        viewModel.testCurrentDraft(new MainViewModel.OperationCallback<com.example.proxyclient.util.ProxyConnectionTester.Result>() {
+            @Override public void onSuccess(com.example.proxyclient.util.ProxyConnectionTester.Result result) { finish(null); }
+            @Override public void onError(String message) { finish(message); }
+            private void finish(String failure) {
+                checking = false;
+                if (binding == null || !binding.getRoot().isShown()) return;
+                if (revision != checkRevision) { scheduleVerification(); return; }
+                if (!binding.hostInput.isEnabled()) return;
+                if (failure != null) {
+                    if (binding.authSwitch.isChecked() && (failure.contains("rejected authentication.")
+                            || failure.startsWith("SOCKS5 credentials"))) {
+                        binding.usernameLayout.setError(getString(R.string.proxy_review_credentials));
+                        binding.passwordLayout.setError(getString(R.string.proxy_review_credentials));
+                    } else {
+                        binding.hostLayout.setError(getString(R.string.proxy_unverified_endpoint));
+                        binding.portLayout.setError(getString(R.string.proxy_review_port));
+                    }
+                    return;
+                }
+                if (binding.authSwitch.isChecked()) {
+                    for (com.google.android.material.textfield.TextInputLayout field :
+                            new com.google.android.material.textfield.TextInputLayout[]{binding.usernameLayout, binding.passwordLayout}) {
+                        field.setSuffixText("✓");
+                        field.setSuffixTextColor(android.content.res.ColorStateList.valueOf(0xff318553));
+                        field.getSuffixTextView().setContentDescription(getString(R.string.proxy_auth_verified));
+                    }
+                }
+                for (com.google.android.material.textfield.TextInputLayout field :
+                        new com.google.android.material.textfield.TextInputLayout[]{binding.hostLayout, binding.portLayout}) {
+                    field.setEndIconMode(com.google.android.material.textfield.TextInputLayout.END_ICON_CUSTOM);
+                    field.setEndIconDrawable(R.drawable.action_check);
+                    field.setEndIconTintList(android.content.res.ColorStateList.valueOf(0xff318553));
+                    field.setEndIconContentDescription(R.string.proxy_endpoint_verified);
+                }
+            }
+        });
     }
 
     private void toggleAdvanced() {

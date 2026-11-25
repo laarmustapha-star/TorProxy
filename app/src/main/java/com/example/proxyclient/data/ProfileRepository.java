@@ -28,6 +28,22 @@ public class ProfileRepository {
         ioExecutor.execute(() -> callback.onResult(profileDao.getByIdSync(id)));
     }
 
+    public void rotateSavedPort(String id, RepositoryCallback<Integer> callback) {
+        ioExecutor.execute(() -> {
+            int saved = 0;
+            try {
+                ProfileEntity entity = profileDao.getByIdSync(id);
+                if (entity != null) {
+                    int port;
+                    do { port = java.util.concurrent.ThreadLocalRandom.current().nextInt(10000, 20001); }
+                    while (port == entity.port);
+                    if (profileDao.updateRotatedPort(id, entity.port, port) == 1) saved = port;
+                }
+            } catch (RuntimeException ignored) { }
+            callback.onResult(saved);
+        });
+    }
+
     public void upsert(ProfileEntity entity, Runnable onComplete) {
         ioExecutor.execute(() -> {
             long now = System.currentTimeMillis();

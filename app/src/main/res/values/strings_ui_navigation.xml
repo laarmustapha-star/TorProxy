@@ -1,0 +1,36 @@
+<resources>
+    <string name="ui_proxies">Proxies</string>
+    <string name="ui_logging">Logging</string>
+    <string name="ui_settings">Settings</string>
+    <string name="ui_add">Add proxy</string>
+    <string name="ui_start">Start</string>
+    <string name="ui_stop">Stop</string>
+    <string name="ui_stopping">Stopping…</string>
+    <string name="ui_edit">Edit proxy</string>
+    <string name="ui_detail">Proxy details</string>
+    <string name="ui_empty">No saved proxies. Add your first proxy to get started.</string>
+    <string name="ui_no_log">Connection events appear here when you start a proxy.</string>
+    <string name="ui_clear">Clear log</string>
+    <string name="ui_confirm">Clear the last 20 connection events?</string>
+    <string name="ui_options">Connection and appearance</string>
+    <string name="ui_importp">Import profiles</string>
+    <string name="ui_exportp">Export profiles</string>
+    <string name="ui_diag">Connection diagnostics</string>
+    <string name="ui_back">Back</string>
+    <string name="ui_load">Loading profile…</string>
+    <string name="ui_server">Server</string>
+    <string name="ui_proto">Protocol</string>
+    <string name="ui_auth">Authentication</string>
+    <string name="ui_scope">App routing</string>
+    <string name="ui_none">None</string>
+    <string name="ui_credentials">Username and password</string>
+    <string name="ui_app_all">All apps</string>
+    <string name="ui_include">Only selected apps</string>
+    <string name="ui_exclude">Exclude selected apps</string>
+    <string name="ui_cancel_edit">Discard unsaved changes?</string>
+    <string name="ui_discard">Discard</string>
+    <string name="ui_keep">Keep editing</string>
+    <string name="ui_active">Active session</string>
+    <string name="ui_received">Received</string>
+    <string name="ui_sent">Sent</string>
+</resources>

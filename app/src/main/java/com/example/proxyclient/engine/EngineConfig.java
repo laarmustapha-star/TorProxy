@@ -127,7 +127,7 @@ public class EngineConfig {
     public String resolvedDnsMode() {
         // Answer DNS inside the TUN and pass the hostname to HTTP CONNECT.
         // Direct mode requires a bypass route; OverTcp requires upstream port 53.
-        if (proxyType == ProxyType.HTTP || usesIproyalSocksCompatibility()) {
+        if ("proxy".equals(dnsResolver) || proxyType == ProxyType.HTTP || usesIproyalSocksCompatibility()) {
             return "virtual";
         }
         return "over-tcp";
@@ -196,7 +196,7 @@ public class EngineConfig {
 
     private String getDnsResolverSafe() {
         String value = dnsResolver == null ? "" : dnsResolver.trim();
-        if (value.isEmpty()) return "1.1.1.1";
+        if (value.isEmpty() || "proxy".equals(value)) return "1.1.1.1";
         if (value.startsWith("[")) {
             int closing = value.indexOf(']');
             if (closing < 0 || (!value.substring(closing + 1).isEmpty()

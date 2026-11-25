@@ -64,6 +64,7 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
     private final com.example.proxyclient.util.ProxyProbeRunner probeRunner = new com.example.proxyclient.util.ProxyProbeRunner();
     private volatile boolean proxyCheckPending;
     private final AtomicLong probeGeneration = new AtomicLong();
+    private Runnable sessionStopTimer;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService backgroundExecutor = Executors.newSingleThreadExecutor();
 
@@ -232,9 +233,12 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
         return intent;
     }
 
+    private OutsideStop outsideStop;
+
     @Override
     public void onCreate() {
         super.onCreate();
+        outsideStop = OutsideStop.obtain(this);
         synchronized (ownerLock) { owner = this; }
         notificationHelper = new ForegroundNotificationHelper(this);
         nativeProxyEngine = new NativeProxyEngine();
@@ -275,6 +279,15 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
             startAsForeground(new ConnectionSnapshot(ConnectionState.PREPARING_VPN, draft.name,
                     "Preparing VPN", null, 0L, 0L, 0L));
             long generation = sessionGeneration.incrementAndGet();
+            if (sessionStopTimer != null) mainHandler.removeCallbacks(sessionStopTimer);
+            int stopMinutes = new SettingsRepository(this).get().disconnectAfterMinutes;
+            sessionStopTimer = () -> {
+                if (generation == sessionGeneration.get() && controller.getCurrentSnapshot().state.canDisconnect()) {
+                    controller.appendLog("Session time limit reached.");
+                    controller.requestDisconnect(this);
+                }
+            };
+            if (stopMinutes > 0) mainHandler.postDelayed(sessionStopTimer, stopMinutes * 60_000L);
             submitBackground(() -> {
                 if (generation == sessionGeneration.get() && !teardownInProgress) {
                     // A deliberate new Connect may change the profile/routes.
@@ -293,6 +306,7 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
         final long generation = sessionGeneration.get();
         if (teardownInProgress) return;
         activeProfile = draft;
+        outsideStop.remember(draft);
         mainHandler.removeCallbacks(healthCheckRunnable);
         mainHandler.removeCallbacks(reconnectRunnable);
         recoveryPending = false;
@@ -329,6 +343,7 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
             try {
                 EngineConfig engineConfig = buildEngineConfig(draft);
                 activeEngineConfig = engineConfig;
+                controller.appendLog("Session upstream port: " + draft.getPortOrDefault());
 
                 // Capture IPv4. If IPv6 is enabled, capture it and also enable it
                 // in the native engine; otherwise Android blocks that address family.
@@ -380,7 +395,7 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
                 + " protocol=" + activeEngineConfig.proxyType + " dns=" + activeEngineConfig.resolvedDnsMode()
                 + " ipv6=" + activeEngineConfig.ipv6Enabled + " udp=" + activeEngineConfig.requestedUdpPolicy());
         if (activeEngineConfig.usesIproyalSocksCompatibility()) {
-            controller.appendLog("IPRoyal SOCKS5 compatibility: IPv4, virtual DNS, UDP policy " + activeEngineConfig.requestedUdpPolicy());
+            controller.appendLog("SOCKS5 compatibility: IPv4, virtual DNS, UDP policy " + activeEngineConfig.requestedUdpPolicy());
         }
         pushState(ConnectionState.STARTING_ENGINE, draft.name, "Starting engine", null);
         EngineConfig engineConfig = activeEngineConfig != null ? activeEngineConfig : buildEngineConfig(draft);
@@ -910,6 +925,8 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
 
     @Override
     public void onDestroy() {
+        if (sessionStopTimer != null) mainHandler.removeCallbacks(sessionStopTimer);
+
         EngineConfig.trace("SERVICE_DESTROY");
         teardownInProgress = true;
         sessionGeneration.incrementAndGet();

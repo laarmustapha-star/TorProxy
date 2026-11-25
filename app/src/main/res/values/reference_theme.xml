@@ -1,0 +1,1 @@
+<resources><style name="ReferenceSurface" parent="Theme.Material3.Light.NoActionBar"><item name="colorPrimary">@color/ref_accent</item><item name="colorSurface">@color/ref_nav</item></style></resources>

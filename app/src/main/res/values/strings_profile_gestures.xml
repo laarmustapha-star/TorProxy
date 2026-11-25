@@ -1,0 +1,23 @@
+<resources>
+    <string name="move_top">Move to top</string>
+    <string name="moved_first">%1$s moved to top</string>
+    <string name="delete_proxy">Delete proxy</string>
+    <string name="delete_named">Delete “%1$s”?</string>
+    <string name="delete_explanation">This removes the saved profile, its credentials and its app routing choices from this device.</string>
+    <string name="locked_detail">Profile locked during this session. Stop the proxy to edit.</string>
+    <string name="preview_detail">Read-only preview · Use Edit proxy to make changes.</string>
+    <string name="profile_shortcuts">Profile shortcuts</string>
+    <string name="profile_shortcuts_body">Tap a profile to view it. Use Edit proxy to make changes. Swipe right for favourites. Hold a profile to move it to the top, or swipe left to reveal Delete. During a connection, stop the proxy before changing profiles.</string>
+    <string name="proxy_endpoint_verified">Proxy endpoint verified</string>
+    <string name="proxy_auth_verified">Authentication passed</string>
+    <string name="proxy_dns_resolution">DNS resolution</string>
+    <string-array name="proxy_dns_choices">
+        <item>Cloudflare DNS</item>
+        <item>Google DNS</item>
+        <item>Custom IPv4 resolver</item>
+        <item>Proxy DNS</item>
+    </string-array>
+    <string name="proxy_review_credentials">Check the proxy credentials</string>
+    <string name="proxy_unverified_endpoint">Could not verify the proxy. Check the server and network.</string>
+    <string name="proxy_review_port">Check the port and protocol</string>
+</resources>

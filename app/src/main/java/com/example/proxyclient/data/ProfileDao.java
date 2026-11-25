@@ -35,6 +35,9 @@ public interface ProfileDao {
     @Query("UPDATE profiles SET lastUsed = CASE WHEN id = :id THEN 1 ELSE 0 END")
     void markLastUsed(String id);
 
+    @Query("UPDATE profiles SET port = :port WHERE id = :id AND port = :expectedPort AND lower(trim(name)) LIKE 'dataimpulse%'")
+    int updateRotatedPort(String id, int expectedPort, int port);
+
     @Query("DELETE FROM profiles WHERE id = :id")
     void deleteById(String id);
 }

@@ -36,8 +36,8 @@ public class SettingsRepository {
         settings.killSwitchEnabled = preferences.getBoolean(KEY_KILL_SWITCH, true);
         settings.strictKillSwitchEnabled = preferences.getBoolean(KEY_STRICT_KILL_SWITCH, false);
         settings.autoConnectOnBoot = preferences.getBoolean(KEY_AUTO_BOOT, false);
-        settings.autoConnectOnMobileData = preferences.getBoolean(KEY_AUTO_MOBILE, false);
-        settings.autoConnectOnTrustedWifi = preferences.getBoolean(KEY_AUTO_TRUSTED_WIFI, false);
+        settings.autoConnectOnMobileData = false;
+        settings.autoConnectOnTrustedWifi = false;
         settings.trustedWifiCsv = preferences.getString(KEY_TRUSTED_WIFI_CSV, "");
         settings.analyticsOptIn = preferences.getBoolean(KEY_ANALYTICS, false);
         settings.crashReportingOptIn = preferences.getBoolean(KEY_CRASH, false);
