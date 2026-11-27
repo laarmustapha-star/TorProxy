@@ -29,6 +29,13 @@ pub struct Args {
     #[arg(short, long, value_parser = |s: &str| ArgProxy::try_from(s), value_name = "URL")]
     pub proxy: ArgProxy,
 
+    /// Require verified TLS to this server name before speaking the proxy protocol.
+    #[arg(skip)]
+    #[serde(skip)]
+    pub proxy_tls_name: Option<String>,
+    #[arg(skip)]
+    pub proxy_tls_fingerprint: Option<String>,
+
     /// Name of the tun interface, such as tun0, utun4, etc.
     /// If this option is not provided, the OS will generate a random one.
     #[arg(short, long, value_name = "name", value_parser = validate_tun)]
@@ -173,6 +180,8 @@ impl Default for Args {
         let setup = true;
         Args {
             proxy: ArgProxy::default(),
+            proxy_tls_name: None,
+            proxy_tls_fingerprint: None,
             tun: None,
             #[cfg(unix)]
             tun_fd: None,

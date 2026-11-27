@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
 
 import com.example.proxyclient.util.SplitTunnelMode;
 
-@Database(entities = {ProfileEntity.class}, version = 5, exportSchema = true)
+@Database(entities = {ProfileEntity.class}, version = 7, exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
 
     private static volatile AppDatabase INSTANCE;
@@ -45,6 +45,19 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static final Migration MIGRATION_5_6 = new Migration(5, 6) {
+        @Override
+        public void migrate(SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE profiles ADD COLUMN tlsServerName TEXT NOT NULL DEFAULT ''");
+        }
+    };
+
+    private static final Migration MIGRATION_6_7 = new Migration(6, 7) {
+        @Override public void migrate(SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE profiles ADD COLUMN tlsFingerprint TEXT NOT NULL DEFAULT ''");
+        }
+    };
+
     public abstract ProfileDao profileDao();
 
     public static AppDatabase get(Context context) {
@@ -55,7 +68,7 @@ public abstract class AppDatabase extends RoomDatabase {
                             context.getApplicationContext(),
                             AppDatabase.class,
                             "proxyclient.db"
-                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build();
+                    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).build();
                 }
             }
         }

@@ -39,6 +39,7 @@ public class ConnectionControllerTest {
         // Get fresh instance for testing
         controller = ConnectionController.get();
         controller.resetToIdle();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
     }
 
     @Test
@@ -60,6 +61,7 @@ public class ConnectionControllerTest {
     @Test
     public void updateState_changesStateCorrectly() {
         controller.updateState(ConnectionState.CONNECTED, "TestProfile", "Connected", null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         ConnectionSnapshot snapshot = controller.getSnapshot().getValue();
         assertEquals("State should be CONNECTED", ConnectionState.CONNECTED, snapshot.state);
@@ -70,6 +72,7 @@ public class ConnectionControllerTest {
     @Test
     public void canStartConnect_inIdleState_returnsTrue() {
         controller.resetToIdle();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         assertTrue("Should be able to start connect from IDLE state", controller.canStartConnect());
     }
@@ -77,6 +80,7 @@ public class ConnectionControllerTest {
     @Test
     public void canStartConnect_inConnectedState_returnsFalse() {
         controller.updateState(ConnectionState.CONNECTED, "Profile", "Connected", null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         assertFalse("Should not be able to start connect when already connected", controller.canStartConnect());
     }
@@ -84,6 +88,7 @@ public class ConnectionControllerTest {
     @Test
     public void canStartConnect_inBusyState_returnsFalse() {
         controller.updateState(ConnectionState.PREPARING_VPN, "Profile", "Preparing", null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         assertFalse("Should not be able to start connect while busy", controller.canStartConnect());
     }
@@ -91,6 +96,7 @@ public class ConnectionControllerTest {
     @Test
     public void setError_setsErrorState() {
         controller.setError("TestProfile", "Connection failed: timeout");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         ConnectionSnapshot snapshot = controller.getSnapshot().getValue();
         assertEquals("State should be ERROR", ConnectionState.ERROR, snapshot.state);
@@ -101,6 +107,7 @@ public class ConnectionControllerTest {
     @Test
     public void appendLog_addsLogLine() throws InterruptedException {
         controller.resetToIdle();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         final CountDownLatch latch = new CountDownLatch(1);
 
         LiveData<List<String>> logs = controller.getLogLines();
@@ -115,6 +122,7 @@ public class ConnectionControllerTest {
         logs.observeForever(observer);
 
         controller.appendLog("Test log message");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         boolean success = latch.await(1, TimeUnit.SECONDS);
         assertTrue("Log should be added within timeout", success);
@@ -128,10 +136,16 @@ public class ConnectionControllerTest {
     @Test
     public void appendLog_sanitizesEngineNames() {
         controller.resetToIdle();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
+        controller.clearLogs();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         controller.appendLog("tun2proxy engine started");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         controller.appendLog("TUN2PROXY running");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         controller.appendLog("Native state=2");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         List<String> logs = controller.getLogLines().getValue();
         assertNotNull("Logs should not be null", logs);
@@ -139,18 +153,22 @@ public class ConnectionControllerTest {
         // Verify sanitization occurred
         for (String log : logs) {
             assertFalse("Log should not contain 'tun2proxy'", log.toLowerCase().contains("tun2proxy"));
-            assertTrue("Log should contain branded name", log.contains("TorProxy"));
+            assertTrue("Log should contain branded name", log.toLowerCase(java.util.Locale.ROOT).contains("torproxy"));
         }
     }
 
     @Test
     public void appendLog_emptyString_notAdded() {
         controller.resetToIdle();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         int initialSize = controller.getLogLines().getValue().size();
 
         controller.appendLog("");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         controller.appendLog("   ");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         controller.appendLog(null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         int finalSize = controller.getLogLines().getValue().size();
         assertEquals("Empty/null lines should not be added", initialSize, finalSize);
@@ -159,8 +177,10 @@ public class ConnectionControllerTest {
     @Test
     public void updateStats_updatesByteCounters() {
         controller.updateState(ConnectionState.CONNECTED, "Profile", "Connected", null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         controller.updateStats(1024, 2048);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         ConnectionSnapshot snapshot = controller.getSnapshot().getValue();
         assertEquals("TX bytes should be updated", 1024, snapshot.txBytes);
@@ -171,6 +191,7 @@ public class ConnectionControllerTest {
     public void connectedSinceEpochMs_setOnConnected() {
         long beforeConnect = System.currentTimeMillis();
         controller.updateState(ConnectionState.CONNECTED, "Profile", "Connected", null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         long afterConnect = System.currentTimeMillis();
 
         ConnectionSnapshot snapshot = controller.getSnapshot().getValue();
@@ -184,7 +205,9 @@ public class ConnectionControllerTest {
     @Test
     public void connectedSinceEpochMs_resetOnDisconnect() {
         controller.updateState(ConnectionState.CONNECTED, "Profile", "Connected", null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         controller.updateState(ConnectionState.IDLE, null, "Idle", null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         ConnectionSnapshot snapshot = controller.getSnapshot().getValue();
         assertEquals("Connected timestamp should be reset on disconnect", 0, snapshot.connectedSinceEpochMs);
@@ -193,9 +216,12 @@ public class ConnectionControllerTest {
     @Test
     public void resetToIdle_clearsState() {
         controller.updateState(ConnectionState.CONNECTED, "Profile", "Connected", null);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         controller.updateStats(1000, 2000);
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         controller.resetToIdle();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         ConnectionSnapshot snapshot = controller.getSnapshot().getValue();
         assertEquals("State should be IDLE", ConnectionState.IDLE, snapshot.state);
@@ -205,6 +231,7 @@ public class ConnectionControllerTest {
     @Test
     public void setError_withNullProfileName_works() {
         controller.setError(null, "Generic error");
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
 
         ConnectionSnapshot snapshot = controller.getSnapshot().getValue();
         assertEquals("State should be ERROR", ConnectionState.ERROR, snapshot.state);

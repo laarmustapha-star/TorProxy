@@ -23,8 +23,14 @@ pub struct EngineConfigWire {
     pub proxy_url: String,
     #[serde(rename = "proxyScheme")]
     pub proxy_scheme: Option<String>,
+    #[serde(rename = "requireProxyTls", default)]
+    pub require_proxy_tls: bool,
     #[serde(rename = "proxyHost")]
     pub proxy_host: Option<String>,
+    #[serde(default, rename = "proxyTlsServerName")]
+    pub proxy_tls_server_name: Option<String>,
+    #[serde(rename = "proxyTlsFingerprint", default)]
+    pub proxy_tls_fingerprint: Option<String>,
     #[serde(rename = "proxyPort")]
     pub proxy_port: Option<u16>,
     #[serde(rename = "authEnabled")]
@@ -209,12 +215,12 @@ impl EngineHandle {
             self.bridge.on_log(1, "Invalid UDP policy or missing UDP relay endpoint");
             return -107;
         }
-        let use_udpgw = !is_http && udp_policy == "udpgw";
-        let tcp_only_mode = is_http || udp_policy == "drop";
+        let use_udpgw = !parsed.require_proxy_tls && !is_http && udp_policy == "udpgw";
+        let tcp_only_mode = parsed.require_proxy_tls || is_http || udp_policy == "drop";
 
         // HTTP DNS is answered locally; CONNECT sends the mapped domain to the
         // upstream proxy. Never try to send DNS UDP or CONNECT to port 53 over HTTP.
-        let dns_mode = if is_http { ArgDns::Virtual } else { requested_dns_mode };
+        let dns_mode = if parsed.require_proxy_tls || is_http { ArgDns::Virtual } else { requested_dns_mode };
 
         let verbosity = match parsed.log_level.trim().to_ascii_lowercase().as_str() {
             "trace" => ArgVerbosity::Trace,
@@ -241,6 +247,18 @@ impl EngineHandle {
         args.udp_drop = tcp_only_mode;
         args.connect_timeout = parsed.connect_timeout_ms.div_ceil(1000).max(1);
         args.ipv6_enabled = parsed.ipv6_enabled;
+        if parsed.require_proxy_tls {
+            let host = parsed.proxy_tls_server_name.as_deref()
+                .map(str::trim).filter(|name| !name.is_empty())
+                .or(parsed.proxy_host.as_deref()).unwrap_or("").trim();
+            let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+            if host.is_empty() {
+                self.bridge.on_log(1, "TLS requires a configured proxy hostname");
+                return -105;
+            }
+            args.proxy_tls_name = Some(host.to_owned());
+            args.proxy_tls_fingerprint = parsed.proxy_tls_fingerprint.clone();
+        }
         if use_udpgw {
             let addr = udpgw_addr.expect("UDPGW endpoint validated above");
             args.udpgw_server(addr);
@@ -295,7 +313,16 @@ impl EngineHandle {
         let cancellation_for_thread = cancellation.clone();
         let join = thread::spawn(move || {
             bridge.on_state_changed(2, "tun2proxy running");
-            let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+            let event_bridge = bridge.clone();
+            let runtime = match tokio::runtime::Builder::new_multi_thread()
+                .on_thread_start(move || {
+                    let bridge = event_bridge.clone();
+                    tun2proxy::set_thread_traffic_events(Some(Box::new(move |level, event| {
+                        bridge.on_log(level, event);
+                    })));
+                })
+                .on_thread_stop(|| tun2proxy::set_thread_traffic_events(None))
+                .enable_all().build() {
                 Ok(rt) => rt,
                 Err(err) => {
                     bridge.on_log(1, &format!("Failed to create Tokio runtime: {err}"));
@@ -308,7 +335,10 @@ impl EngineHandle {
                 }
             };
 
+            let event_bridge = bridge.clone();
+            tun2proxy::set_thread_traffic_events(Some(Box::new(move |level, event| event_bridge.on_log(level, event))));
             let result = runtime.block_on(general_run_async(args, mtu, false, cancellation_for_thread));
+            tun2proxy::set_thread_traffic_events(None);
             log::info!("TPTRACE sid={sid} FORWARDING_RETURN");
             match result {
                 Ok(_) => {

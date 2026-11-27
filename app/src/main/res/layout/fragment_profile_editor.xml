@@ -16,19 +16,21 @@
         <com.google.android.material.textfield.TextInputLayout android:id="@+id/profileNameLayout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:hint="@string/profile_name">
             <com.google.android.material.textfield.TextInputEditText android:id="@+id/profileNameInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/ui_ink" />
         </com.google.android.material.textfield.TextInputLayout>
-        <com.google.android.material.textfield.TextInputLayout style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/ui_proto" android:layout_marginTop="10dp">
+        <com.google.android.material.textfield.TextInputLayout android:id="@+id/proxyProtocolLayout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox.ExposedDropdownMenu" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="@string/ui_proto" android:layout_marginTop="10dp">
             <com.google.android.material.textfield.MaterialAutoCompleteTextView android:id="@+id/protocolMenu" android:inputType="none" android:layout_width="match_parent" android:layout_height="wrap_content" />
         </com.google.android.material.textfield.TextInputLayout>
         <com.google.android.material.chip.ChipGroup android:id="@+id/proxyTypeGroup" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" app:singleSelection="true" android:visibility="gone">
             <com.google.android.material.chip.Chip android:id="@+id/radioSocks5" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/socks5" />
             <com.google.android.material.chip.Chip android:id="@+id/radioHttp" style="@style/Widget.Material3.Chip.Filter" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/http" />
         </com.google.android.material.chip.ChipGroup>
-        <TextView android:id="@+id/httpModeWarning" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/ui_ink" android:textSize="12sp" android:visibility="gone" />
         <com.google.android.material.textfield.TextInputLayout android:id="@+id/hostLayout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:hint="@string/host">
             <com.google.android.material.textfield.TextInputEditText android:id="@+id/hostInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textUri" />
         </com.google.android.material.textfield.TextInputLayout>
         <com.google.android.material.textfield.TextInputLayout android:id="@+id/portLayout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:hint="@string/port">
             <com.google.android.material.textfield.TextInputEditText android:id="@+id/portInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="number" />
+        </com.google.android.material.textfield.TextInputLayout>
+        <com.google.android.material.textfield.TextInputLayout android:id="@+id/proxyCertificateLayout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:visibility="gone" android:hint="@string/proxy_tls_certificate_label">
+            <com.google.android.material.textfield.TextInputEditText android:id="@+id/proxyCertificateInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="none" android:focusable="false" android:clickable="true" android:singleLine="true" />
         </com.google.android.material.textfield.TextInputLayout>
         <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/authSwitch" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/enable_authentication" />
         <LinearLayout android:id="@+id/authFieldsGroup" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
@@ -39,11 +41,25 @@
                 <com.google.android.material.textfield.TextInputEditText android:id="@+id/passwordInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textPassword" />
             </com.google.android.material.textfield.TextInputLayout>
         </LinearLayout>
+        <com.google.android.material.button.MaterialButton android:visibility="gone" android:id="@+id/testProfileButton" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="@string/proxy_tls_test" />
+        <com.google.android.material.card.MaterialCardView android:id="@+id/testResultCard" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="0dp" android:visibility="gone" app:cardBackgroundColor="@android:color/transparent" app:cardElevation="0dp" app:strokeWidth="0dp" android:accessibilityLiveRegion="polite">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingBottom="8dp">
+                <TextView android:id="@+id/testResultTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="?android:attr/textColorPrimary" android:textStyle="bold" />
+                <TextView android:id="@+id/testResultBody" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="?android:attr/textColorPrimary" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
         <LinearLayout android:id="@+id/advancedHeader" android:minHeight="56dp" android:paddingHorizontal="14dp" android:background="@color/ref_tile" android:foreground="?attr/selectableItemBackground" android:focusable="true" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:gravity="center_vertical" android:orientation="horizontal">
             <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/advanced" android:textColor="@color/ui_ink" android:textStyle="bold" />
-            <TextView android:id="@+id/advancedChevron" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⌄" android:textColor="@color/ui_ink" android:textSize="18sp" />
+            <androidx.appcompat.widget.AppCompatImageView android:id="@+id/advancedChevron" android:layout_width="24dp" android:layout_height="24dp" android:importantForAccessibility="no" app:srcCompat="@drawable/proxy_expand_chevron" app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
         <LinearLayout android:id="@+id/advancedContent" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <TextView android:id="@+id/httpModeWarning" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/ui_ink" android:textSize="12sp" android:visibility="gone" />
+            <com.google.android.material.textfield.TextInputLayout android:id="@+id/tlsServerNameLayout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:visibility="gone" android:hint="@string/proxy_tls_server_name" app:helperText="@string/proxy_tls_server_name_help">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/tlsServerNameInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textUri" android:maxLength="253" android:singleLine="true" />
+            </com.google.android.material.textfield.TextInputLayout>
+            <com.google.android.material.textfield.TextInputLayout android:id="@+id/tlsFingerprintLayout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:visibility="gone" android:hint="@string/proxy_tls_fingerprint" app:helperText="@string/proxy_tls_fingerprint_help">
+                <com.google.android.material.textfield.TextInputEditText android:id="@+id/tlsFingerprintInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textUri" android:maxLength="95" android:singleLine="true" />
+            </com.google.android.material.textfield.TextInputLayout>
             <com.google.android.material.button.MaterialButton android:id="@+id/dnsSelector" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/proxy_dns_resolution" app:icon="@drawable/ic_arrow_drop_down_24" app:iconGravity="end" />
             <com.google.android.material.textfield.TextInputLayout android:id="@+id/dnsLayout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:hint="@string/proxy_dns_resolution">
                 <com.google.android.material.textfield.TextInputEditText android:id="@+id/dnsInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textUri" />
@@ -64,13 +80,6 @@
         <TextView android:id="@+id/selectedAppsSummary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/ui_ink" />
         <TextView android:id="@+id/splitAppsError" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/error_red" android:textSize="12sp" />
         <com.google.android.material.button.MaterialButton android:id="@+id/chooseAppsButton" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="@string/choose_split_apps" />
-        <com.google.android.material.card.MaterialCardView android:id="@+id/testResultCard" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:visibility="gone" app:cardBackgroundColor="@color/surface_variant" app:cardCornerRadius="16dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="14dp">
-                <TextView android:id="@+id/testResultTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/ui_ink" android:textStyle="bold" />
-                <TextView android:id="@+id/testResultBody" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:textColor="@color/ui_ink" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-        <com.google.android.material.button.MaterialButton android:visibility="gone" android:id="@+id/testProfileButton" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/test_before_save" />
 
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

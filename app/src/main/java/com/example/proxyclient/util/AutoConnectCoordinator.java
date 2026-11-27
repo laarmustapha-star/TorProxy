@@ -50,7 +50,8 @@ public final class AutoConnectCoordinator {
         }
         appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putLong(KEY_LAST_ATTEMPT_MS, now).apply();
         EXECUTOR.execute(() -> {
-            if (!shouldConnectOnCurrentNetwork(appContext, settings) || !NetworkUtils.hasUsableUnderlyingNetwork(appContext)) {
+            if ((!"boot".equals(reason) && !shouldConnectOnCurrentNetwork(appContext, settings))
+                    || !NetworkUtils.hasUsableUnderlyingNetwork(appContext)) {
                 return;
             }
             ProfileEntity entity = AppDatabase.get(appContext).profileDao().getLastUsedProfileSync();

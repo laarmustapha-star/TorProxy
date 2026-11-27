@@ -241,10 +241,12 @@ public class MainActivity extends AppCompatActivity implements
     }
 
     private void openOutsideProfile(Intent intent) {
-        String id = intent.getStringExtra("outside_profile");
+        if (intent == null) return;
+        String id = com.example.proxyclient.service.OutsideStop.consumeResumeToken(
+                intent.getStringExtra("outside_resume_token"));
+        intent.removeExtra("outside_resume_token");
         if (pages != null && id != null && !id.isEmpty()) {
-            intent.removeExtra("outside_profile");
-            pages.openOutsideProfile(id, intent.getIntExtra("outside_port", 0));
+            pages.openOutsideProfile(id, 0);
         }
     }
 

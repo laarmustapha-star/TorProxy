@@ -31,4 +31,14 @@
         <item name="checkedIconTint">@color/accent_blue</item>
     </style>
 
+    <style name="ProxyCertificateLight" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/ref_accent</item>
+        <item name="colorSurface">@color/ref_nav</item>
+        <item name="colorOnSurface">@color/ui_ink</item>
+    </style>
+
+    <style name="ProxyCertificateDark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/accent_blue</item>
+        <item name="colorSurface">@color/surface_background</item>
+    </style>
 </resources>

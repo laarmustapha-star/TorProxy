@@ -66,5 +66,9 @@
     <string name="status_disconnecting">Disconnecting</string>
     <string name="status_error">Error</string>
     <string name="profile_force_iproyal">Force SOCKS5 compatibility (off: automatic)</string>
+    <string name="proxy_tls_fingerprint">Trusted SHA-256 fingerprint</string>
+    <string name="proxy_tls_fingerprint_help">Optional. Use only a fingerprint you verified independently. Replaces standard certificate checks.</string>
+    <string name="proxy_tls_fingerprint_review">Review proxy certificate</string>
+    <string name="proxy_tls_fingerprint_review_help">This certificate is unverified. Compare its SHA-256 fingerprint with a trusted source before entering it in the profile.\n\n%1$s</string>
 </resources>
 

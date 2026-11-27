@@ -17,6 +17,8 @@ public class ProfileDraft implements Parcelable {
     public String name = "";
     public String proxyType = "SOCKS5";
     public String host = "";
+    public String tlsServerName = "";
+    public String tlsFingerprint = "";
     public String port = "";
     public boolean authEnabled = false;
     public String username = "";
@@ -39,6 +41,8 @@ public class ProfileDraft implements Parcelable {
         name = in.readString();
         proxyType = in.readString();
         host = in.readString();
+        tlsServerName = in.readString();
+        tlsFingerprint = in.readString();
         port = in.readString();
         authEnabled = in.readByte() != 0;
         username = in.readString();
@@ -77,6 +81,8 @@ public class ProfileDraft implements Parcelable {
         draft.name = entity.name;
         draft.proxyType = entity.proxyType;
         draft.host = entity.host;
+        draft.tlsServerName = entity.tlsServerName;
+        draft.tlsFingerprint = entity.tlsFingerprint;
         draft.port = String.valueOf(entity.port);
         draft.authEnabled = entity.authEnabled;
         draft.username = username == null ? "" : username;
@@ -99,6 +105,8 @@ public class ProfileDraft implements Parcelable {
         entity.name = name == null ? "" : name.trim();
         entity.proxyType = proxyType == null ? "SOCKS5" : proxyType;
         entity.host = host == null ? "" : host.trim();
+        entity.tlsFingerprint = tlsFingerprint == null ? "" : tlsFingerprint.trim();
+        entity.tlsServerName = tlsServerName == null ? "" : tlsServerName.trim();
         entity.port = getPortOrDefault();
         entity.authEnabled = authEnabled;
         entity.dnsResolver = getDnsResolverOrDefault();
@@ -148,6 +156,8 @@ public class ProfileDraft implements Parcelable {
         dest.writeString(name);
         dest.writeString(proxyType);
         dest.writeString(host);
+        dest.writeString(tlsServerName);
+        dest.writeString(tlsFingerprint);
         dest.writeString(port);
         dest.writeByte((byte) (authEnabled ? 1 : 0));
         dest.writeString(username);

@@ -2,7 +2,8 @@ package com.example.proxyclient.engine;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.junit.runners.JUnit4;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 import static org.junit.Assert.*;
 
@@ -17,7 +18,8 @@ import static org.junit.Assert.*;
  * Note: These tests do not require the native library to be loaded
  * as they only test the Java-side error handling logic.
  */
-@RunWith(JUnit4.class)
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 34)
 public class NativeProxyEngineTest {
 
     @Test

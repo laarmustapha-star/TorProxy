@@ -8,13 +8,10 @@ import androidx.security.crypto.EncryptedSharedPreferences;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
-import org.robolectric.RobolectricTestRunner;
-import org.robolectric.RuntimeEnvironment;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import static org.junit.Assert.*;
-import static org.mockito.Mockito.*;
 
 /**
  * Unit tests for SecretStore credential storage.
@@ -27,7 +24,7 @@ import static org.mockito.Mockito.*;
  *
  * Note: Uses Robolectric for Android framework mocking
  */
-@RunWith(RobolectricTestRunner.class)
+@RunWith(AndroidJUnit4.class)
 public class SecretStoreTest {
 
     private SecretStore secretStore;
@@ -35,7 +32,7 @@ public class SecretStoreTest {
 
     @Before
     public void setUp() {
-        context = RuntimeEnvironment.getApplication();
+        context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         secretStore = new SecretStore(context);
     }
 

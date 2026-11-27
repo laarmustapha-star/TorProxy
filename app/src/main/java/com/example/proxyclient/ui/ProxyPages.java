@@ -30,9 +30,13 @@ final class ProxyPages {
     private int page;
     private String selected;
     private List<ProfileEntity> profiles=Collections.emptyList();
-    private List<String> logs=Collections.emptyList();
+    private List<ConnectionController.LogEvent> logs=Collections.emptyList();
     private ConnectionSnapshot snap=ConnectionSnapshot.idle();
     private TextView counters;
+    private LinearLayout eventRows;
+    private TextView emptyEvents;
+    private final java.util.IdentityHashMap<ConnectionController.LogEvent, View> eventViews =
+            new java.util.IdentityHashMap<>();
     private Chronometer timer;
     private boolean updating;
     private final java.util.ArrayList<String> order=new java.util.ArrayList<>();
@@ -108,11 +112,11 @@ final class ProxyPages {
         });
         vm.getProfiles().observe(a,v->{profiles=v==null?Collections.emptyList():v;if(page==HOME||page==DETAIL)render();});
         vm.getDraftLiveData().observe(a,v->{if(page==DETAIL||page==HOME)render();});
-        vm.getLogs().observe(a,v->{logs=v==null?Collections.emptyList():v;if(page==LOG)render();});
+        ConnectionController.get().getEvents().observe(a,v->{logs=v==null?Collections.emptyList():v;if(page==LOG)refreshEventRows();});
         vm.getConnectionSnapshot().observe(a,v->{if(v==null)return;ConnectionSnapshot old=snap;snap=v;
             if(old.state!=v.state||old.connectedSinceEpochMs!=v.connectedSinceEpochMs||
                 !java.util.Objects.equals(old.lastError,v.lastError)||!java.util.Objects.equals(old.detail,v.detail)
-                || !java.util.Objects.equals(old.currentProfileName,v.currentProfileName))render();
+                || !java.util.Objects.equals(old.currentProfileName,v.currentProfileName)){if(page==LOG){updateFloatingControl();bytes();}else render();}
             else bytes();
         });
         render();
@@ -265,7 +269,7 @@ final class ProxyPages {
         mark.setPadding(dp(7),dp(7),dp(7),dp(7));line.addView(mark,new LinearLayout.LayoutParams(dp(34),dp(34)));
         LinearLayout text=new LinearLayout(a);text.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams fit=new LinearLayout.LayoutParams(0,-2,1);fit.setMargins(dp(12),0,dp(8),0);line.addView(text,fit);
-        TextView name=line(t(title),16);name.setTypeface(Typeface.create("sans-serif-medium",0));text.addView(name);
+        TextView name=line(t(title),16);name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));text.addView(name);
         TextView value=line(summary,14);value.setTextColor(ContextCompat.getColor(a,R.color.ref_secondary));text.addView(value);
         if(action!=null){line.addView(line("›",22));line.setFocusable(true);line.setOnClickListener(v->action.run());
             line.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x2280b5c9),null,null));}
@@ -276,6 +280,217 @@ final class ProxyPages {
         v.setPadding(dp(20),dp(22),dp(20),dp(5));b.rows.addView(v);}
     private void bytes(){if(counters!=null)counters.setText(t(R.string.ui_received)+": "+android.text.format.Formatter.formatShortFileSize(a,snap.rxBytes)
         +"     "+t(R.string.ui_sent)+": "+android.text.format.Formatter.formatShortFileSize(a,snap.txBytes));}
+    private void refreshEventRows() {
+        if (eventRows == null) return;
+        java.util.Iterator<java.util.Map.Entry<ConnectionController.LogEvent, View>> iter =
+                eventViews.entrySet().iterator();
+        while (iter.hasNext()) {
+            java.util.Map.Entry<ConnectionController.LogEvent, View> old = iter.next();
+            if (!logs.contains(old.getKey())) {
+                eventRows.removeView(old.getValue());
+                iter.remove();
+            }
+        }
+        for (int i = logs.size() - 1; i >= 0; i--) {
+            ConnectionController.LogEvent event = logs.get(i);
+            if (!eventViews.containsKey(event)) {
+                View row = eventRow(event);
+                eventRows.addView(row, logs.size() - 1 - i);
+                eventViews.put(event, row);
+            }
+        }
+        visible(emptyEvents, logs.isEmpty());
+        b.edit.setEnabled(!logs.isEmpty());
+    }
+
+    private TextView eventDetailText(android.content.Context context, String value, int size,
+                                     int color, boolean bold) {
+        TextView text = new TextView(context);
+        text.setText(value);
+        text.setTextSize(size);
+        text.setTextColor(ContextCompat.getColor(context, color));
+        if (bold) text.setTypeface(null, Typeface.BOLD);
+        return text;
+    }
+
+    private void addEventField(LinearLayout parent, int label, String value, int color) {
+        android.content.Context context = parent.getContext();
+        TextView caption = eventDetailText(context, t(label), 13, R.color.tp_log_detail_muted, false);
+        caption.setPadding(0, dp(14), 0, dp(2));
+        parent.addView(caption);
+        parent.addView(eventDetailText(context, value, 16, color, true));
+    }
+
+    private void showEventDetails(ConnectionController.LogEvent event, String message,
+                                  String owner, int outcome, int outcomeColor) {
+        com.google.android.material.bottomsheet.BottomSheetDialog sheet =
+                new com.google.android.material.bottomsheet.BottomSheetDialog(a);
+        android.content.Context context = sheet.getContext();
+        android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+        scroll.setBackgroundColor(ContextCompat.getColor(context, R.color.tp_log_detail_surface));
+        LinearLayout detail = new LinearLayout(context);
+        detail.setOrientation(LinearLayout.VERTICAL);
+        detail.setPaddingRelative(dp(24), dp(20), dp(24), dp(24));
+        scroll.addView(detail);
+        TextView heading = eventDetailText(context, t(R.string.tp_log_details), 22,
+                R.color.tp_log_detail_text, true);
+        androidx.core.view.ViewCompat.setAccessibilityHeading(heading, true);
+        detail.addView(heading);
+        java.util.Date timestamp = new java.util.Date(event.timestamp);
+        String date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(timestamp);
+        addEventField(detail, R.string.tp_log_field_time, date + " · " + logTime(timestamp),
+                R.color.tp_log_detail_text);
+        if (event.trafficKind != null) {
+            addEventField(detail, R.string.tp_log_field_app, owner, R.color.tp_log_detail_text);
+            if (event.appPackage != null && !event.appPackage.equals(owner)) {
+                detail.addView(eventDetailText(context, event.appPackage, 13,
+                        R.color.tp_log_detail_muted, false));
+            }
+            addEventField(detail, R.string.tp_log_field_target, message, R.color.tp_log_detail_text);
+        }
+        addEventField(detail, R.string.tp_log_field_outcome, t(outcome), outcomeColor);
+        com.google.android.material.button.MaterialButton done =
+                new com.google.android.material.button.MaterialButton(context);
+        done.setText(android.R.string.ok);
+        done.setOnClickListener(v -> sheet.dismiss());
+        LinearLayout.LayoutParams buttonLayout = new LinearLayout.LayoutParams(-2, -2);
+        buttonLayout.gravity = Gravity.END;
+        buttonLayout.topMargin = dp(16);
+        detail.addView(done, buttonLayout);
+        sheet.setContentView(scroll);
+        sheet.show();
+    }
+
+    private String logTime(java.util.Date time) {
+        return new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.getDefault()).format(time);
+    }
+
+    private String dnsType(int type) {
+        switch (type) {
+            case 1: return "A";
+            case 2: return "NS";
+            case 5: return "CNAME";
+            case 6: return "SOA";
+            case 12: return "PTR";
+            case 15: return "MX";
+            case 16: return "TXT";
+            case 28: return "AAAA";
+            case 33: return "SRV";
+            case 64: return "SVCB";
+            case 65: return "HTTPS";
+            case 255: return "ANY";
+            default: return "TYPE" + type;
+        }
+    }
+
+    private View eventRow(ConnectionController.LogEvent event) {
+        int label;
+        int severity = R.string.tp_log_info;
+        if (event.trafficKind != null) {
+            switch (event.trafficKind) {
+                case "DNS_LOCAL": label = R.string.tp_traffic_dns_local; break;
+                case "DNS_UPSTREAM": label = R.string.tp_traffic_dns_upstream; break;
+                case "PROXY_UNREACHABLE": label = R.string.tp_traffic_unreachable; severity = R.string.tp_log_failure; break;
+                case "HANDSHAKE_FAILED": label = R.string.tp_traffic_handshake; severity = R.string.tp_log_failure; break;
+                default: label = R.string.tp_traffic_accepted; break;
+            }
+        } else switch (event.state) {
+            case IDLE: label = R.string.tp_log_idle; break;
+            case CONNECTED: label = R.string.tp_log_connected; break;
+            case DISCONNECTING: label = R.string.tp_log_stopping; break;
+            case ERROR: label = R.string.tp_log_error; severity = R.string.tp_log_failure; break;
+            case DEGRADED: label = R.string.tp_log_degraded; severity = R.string.tp_log_warning; break;
+            case RECONNECTING: label = R.string.tp_log_retry; severity = R.string.tp_log_warning; break;
+            default: label = R.string.tp_log_start; break;
+        }
+        boolean traffic = event.trafficKind != null;
+        boolean dns = traffic && event.trafficKind.startsWith("DNS_");
+        String message = traffic ? (dns ? dnsType(event.dnsType) + "  " : "") + event.target : t(label);
+        String kind = traffic ? t(R.string.tp_traffic_unknown_app) : t(severity);
+        android.graphics.drawable.Drawable icon = null;
+        if (event.appPackage != null) {
+            kind = event.appPackage;
+            try {
+                android.content.pm.PackageManager manager = a.getPackageManager();
+                android.content.pm.ApplicationInfo info = manager.getApplicationInfo(event.appPackage, 0);
+                kind = manager.getApplicationLabel(info).toString();
+                icon = manager.getApplicationIcon(info);
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                // The app may have been uninstalled since the event.
+            }
+        }
+        String time = logTime(new java.util.Date(event.timestamp));
+        int outcomeColor = severity == R.string.tp_log_failure ? R.color.tp_log_failure_text
+                : severity == R.string.tp_log_warning ? R.color.tp_log_warning_text
+                : label == R.string.tp_traffic_accepted || label == R.string.tp_log_connected
+                        ? R.color.tp_log_success_text : R.color.tp_log_detail_muted;
+        LinearLayout card = new LinearLayout(a);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPaddingRelative(dp(10), dp(7), dp(10), dp(7));
+        card.setMinimumHeight(dp(56));
+        card.setBackground(surface(R.color.tp_log_detail_surface, 8));
+        android.util.TypedValue ripple = new android.util.TypedValue();
+        if (a.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+                && ripple.resourceId != 0) {
+            card.setForeground(ContextCompat.getDrawable(a, ripple.resourceId));
+        }
+
+        View badge;
+        if (icon != null) {
+            android.widget.ImageView appIcon = new android.widget.ImageView(a);
+            appIcon.setImageDrawable(icon);
+            badge = appIcon;
+        } else {
+            TextView type = line(t(!traffic ? R.string.tp_log_badge_session
+                    : dns ? R.string.tp_log_badge_dns : R.string.tp_log_badge_tcp), 10);
+            type.setGravity(Gravity.CENTER);
+            type.setTypeface(null, android.graphics.Typeface.BOLD);
+            type.setTextColor(ContextCompat.getColor(a, R.color.tp_log_detail_muted));
+            badge = type;
+        }
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams badgeLayout = new LinearLayout.LayoutParams(dp(36), dp(32));
+        badgeLayout.setMarginEnd(dp(8));
+        card.addView(badge, badgeLayout);
+
+        LinearLayout content = new LinearLayout(a);
+        content.setOrientation(LinearLayout.VERTICAL);
+        card.addView(content, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView meta = line(kind + "  ·  " + time, 12);
+        meta.setTextColor(ContextCompat.getColor(a, R.color.tp_log_detail_muted));
+        meta.setSingleLine(true);
+        meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        content.addView(meta);
+        TextView title = line(message, 14);
+        title.setTextColor(ContextCompat.getColor(a, traffic ? R.color.tp_log_detail_text : outcomeColor));
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setTypeface(null, android.graphics.Typeface.BOLD);
+        content.addView(title);
+        if (traffic) {
+            TextView outcome = line(t(label), 12);
+            outcome.setTextColor(ContextCompat.getColor(a, outcomeColor));
+            content.addView(outcome);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(dp(12), dp(3), dp(12), dp(3));
+        card.setLayoutParams(lp);
+        card.setFocusable(true);
+        final String ownerLabel = kind;
+        card.setOnClickListener(v -> showEventDetails(event, message, ownerLabel, label, outcomeColor));
+        return card;
+    }
+
+    private void updateFloatingControl() {
+        ProfileDraft draft=vm.getDraftLiveData().getValue();
+        visible(b.floatingConnectButton,page==HOME&&!busy()&&(busy()||(page==HOME)&&draft!=null&&find(draft.id)!=null));
+        b.floatingConnectButton.setEnabled(snap.state!=ConnectionState.DISCONNECTING);
+        b.floatingConnectButton.setCornerRadius(dp(26));b.floatingConnectButton.setElevation(dp(5));
+        b.floatingConnectButton.setIconResource(busy()?R.drawable.proxy_stop_square:R.drawable.ic_power_on);
+        b.floatingConnectButton.setBackgroundTintList(ColorStateList.valueOf(busy()?0xffa53830:0xff006fa8));
+        b.floatingConnectButton.setText("");b.floatingConnectButton.setContentDescription(t(busy()?R.string.ui_stop:R.string.connect));
+    }
+
     private void render(){
         boolean editor=page==EDITOR,detail=page==DETAIL,home=page==HOME;
         if(timer!=null){timer.stop();timer=null;}visible(b.headerTimer,false);visible(b.pageTitle,true);counters=null;
@@ -298,15 +513,9 @@ final class ProxyPages {
         b.primary.setIconTint(ColorStateList.valueOf(-1));b.primary.setEnabled(home?!busy():detail?(busy()?snap.state.canDisconnect():ready()):!logs.isEmpty());
         b.primary.setText(home?R.string.ui_add:page==LOG?R.string.ui_clear:snap.state==ConnectionState.DISCONNECTING?R.string.ui_stopping:busy()?R.string.ui_stop:R.string.ui_start);
         b.primary.setBackgroundTintList(ColorStateList.valueOf(!b.primary.isEnabled()?0xff52626b:detail?(busy()?0xffc13c38:0xff307e40):0xff0078b7));b.primary.setTextColor(-1);
-        ProfileDraft draft=vm.getDraftLiveData().getValue();
-        visible(b.floatingConnectButton,!editor&&!detail&&page!=SETTINGS&&!(home&&busy())&&(busy()||home&&draft!=null&&find(draft.id)!=null));
-        b.floatingConnectButton.setEnabled(snap.state!=ConnectionState.DISCONNECTING);
-        b.floatingConnectButton.setCornerRadius(dp(26));b.floatingConnectButton.setElevation(dp(5));
-        b.floatingConnectButton.setIconResource(busy()?R.drawable.proxy_stop_square:R.drawable.ic_power_on);
-        b.floatingConnectButton.setBackgroundTintList(ColorStateList.valueOf(busy()?0xffa53830:0xff006fa8));
-        b.floatingConnectButton.setText("");b.floatingConnectButton.setContentDescription(t(busy()?R.string.ui_stop:R.string.connect));
+        updateFloatingControl();
         b.pageTitle.setText(home?"TorProxy":t(editor?(selected==null?R.string.ui_add:R.string.ui_edit):detail?R.string.ui_detail:page==LOG?R.string.ui_logging:R.string.ui_settings));
-        b.rows.removeAllViews();group=null;b.rows.setPadding(0,0,0,0);
+        b.rows.removeAllViews();eventRows=null;emptyEvents=null;eventViews.clear();group=null;b.rows.setPadding(0,0,0,0);
         if(editor){
             if(a.getSupportFragmentManager().findFragmentById(R.id.profileEditorContainer)==null&&!a.getSupportFragmentManager().isStateSaved())
                 a.getSupportFragmentManager().beginTransaction().add(R.id.profileEditorContainer,new ProfileEditorFragment()).commitNow();
@@ -361,18 +570,23 @@ final class ProxyPages {
                 LinearLayout.LayoutParams el=new LinearLayout.LayoutParams(-2,-2);el.gravity=Gravity.END;el.setMarginEnd(dp(16));b.rows.addView(edit,el);}TextView hint=line(t(busy()?R.string.locked_detail:R.string.preview_detail),13);
                 hint.setPadding(dp(16),dp(10),dp(16),0);b.rows.addView(hint);beginGroup(t(R.string.ui_detail));field("Profile name",p.name);field(t(R.string.ui_proto),p.proxyType);field(t(R.string.ui_server),p.host);field(busy()?t(R.string.session_port):"Port",String.valueOf(displayedPort(p)));
                 field("Authentication method",t(p.authEnabled?R.string.ui_credentials:R.string.ui_none));
-                if(p.authEnabled && ready()){field("Username",draft.username);field("Password","••••••••");}
+                ProfileDraft detailsDraft = vm.getDraftLiveData().getValue();
+                if (p.authEnabled && detailsDraft != null && ready()) {
+                    field("Username", detailsDraft.username);
+                    field("Password", "••••••••");
+                }
                 field("DNS resolver",p.dnsResolver==null||p.dnsResolver.isEmpty()?"Automatic":"proxy".equals(p.dnsResolver)?"Proxy DNS":p.dnsResolver);
                 field(t(R.string.ui_scope),t(SplitTunnelMode.INCLUDE_ONLY.equals(p.splitTunnelMode)?R.string.ui_include:SplitTunnelMode.EXCLUDE_SELECTED.equals(p.splitTunnelMode)?R.string.ui_exclude:R.string.ui_app_all));}
             if(snap.lastError!=null||busy()&&snap.state!=ConnectionState.CONNECTED)row(snap.state.name().replace('_',' '),copy(snap.lastError!=null?snap.lastError:snap.detail),null);
         }else if(page==LOG){
             counters=line("",15);counters.setPadding(dp(16),dp(12),dp(16),dp(12));b.rows.addView(counters);bytes();
-            if(logs.isEmpty())row(t(R.string.ui_no_log),null,null);
-            for(int i=logs.size()-1;i>=Math.max(0,logs.size()-20);i--){
-                String msg=copy(logs.get(i));TextView event=line(msg,14);event.setPadding(dp(16),dp(10),dp(16),dp(10));
-                String lower=msg.toLowerCase(java.util.Locale.ROOT);int color=lower.contains("fail")||lower.contains("error")?0xffffd8d0:
-                    lower.contains("start")||lower.contains("retry")?0xffffe29b:lower.contains("connected")||lower.contains("ready")?0xffb0d9b6:0xffdae5eb;
-                event.setTextColor(0xff21363e);event.setBackgroundColor(color);LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(-1,-2);l.bottomMargin=dp(1);b.rows.addView(event,l);}
+            emptyEvents=line(t(R.string.tp_log_empty),14);
+            emptyEvents.setPadding(dp(16),dp(16),dp(16),dp(16));
+            b.rows.addView(emptyEvents);
+            eventRows=new LinearLayout(a);
+            eventRows.setOrientation(LinearLayout.VERTICAL);
+            b.rows.addView(eventRows);
+            refreshEventRows();
         }else{
             com.example.proxyclient.data.AppSettings prefs=vm.getSettings();
             String[] names=a.getResources().getStringArray(R.array.ui_theme_names);

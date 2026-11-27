@@ -19,6 +19,8 @@ public class EngineConfig {
     private final boolean forceIproyal;
     public final ProxyType proxyType;
     public final String host;
+    public final String tlsServerName;
+    public final String tlsFingerprint;
     public final int port;
     public final boolean authEnabled;
     public final String username;
@@ -61,6 +63,17 @@ public class EngineConfig {
                         String username, String password, String dnsResolver,
                         String udpGatewayEndpoint, int mtu, int connectTimeoutMs,
                         int tcpTimeoutMs, String logLevel, boolean ipv6Enabled, boolean forceIproyal) {
+        this(proxyType, host, port, authEnabled, username, password, dnsResolver, udpGatewayEndpoint,
+                mtu, connectTimeoutMs, tcpTimeoutMs, logLevel, ipv6Enabled, forceIproyal, "", "");
+    }
+
+    public EngineConfig(ProxyType proxyType, String host, int port, boolean authEnabled,
+                        String username, String password, String dnsResolver,
+                        String udpGatewayEndpoint, int mtu, int connectTimeoutMs,
+                        int tcpTimeoutMs, String logLevel, boolean ipv6Enabled,
+                        boolean forceIproyal, String tlsServerName, String tlsFingerprint) {
+        this.tlsFingerprint = tlsFingerprint;
+        this.tlsServerName = tlsServerName;
         this.forceIproyal = forceIproyal;
         this.proxyType = proxyType;
         this.host = host;
@@ -92,7 +105,7 @@ public class EngineConfig {
 
     public String compatibilityProfile() {
         if (usesIproyalSocksCompatibility()) return COMPAT_IPROYAL;
-        if (proxyType != ProxyType.HTTP) {
+        if (!proxyType.http) {
             return COMPAT_GENERIC;
         }
 
@@ -125,9 +138,10 @@ public class EngineConfig {
     }
 
     public String resolvedDnsMode() {
+        if (proxyType.tls) return "virtual";
         // Answer DNS inside the TUN and pass the hostname to HTTP CONNECT.
         // Direct mode requires a bypass route; OverTcp requires upstream port 53.
-        if ("proxy".equals(dnsResolver) || proxyType == ProxyType.HTTP || usesIproyalSocksCompatibility()) {
+        if ("proxy".equals(dnsResolver) || proxyType.http || usesIproyalSocksCompatibility()) {
             return "virtual";
         }
         return "over-tcp";
@@ -142,7 +156,8 @@ public class EngineConfig {
     }
 
     public String requestedUdpPolicy() {
-        if (proxyType == ProxyType.HTTP) {
+        if (proxyType.tls) return "drop";
+        if (proxyType.http) {
             return "drop";
         }
         if (!getUdpGatewayServerSafe().isEmpty()) return "udpgw";
@@ -160,15 +175,22 @@ public class EngineConfig {
             JSONObject json = new JSONObject();
             json.put("traceSession",traceSession);
             json.put("proxyUrl", buildProxyUrl());
-            json.put("proxyScheme", proxyType == ProxyType.HTTP ? "http" : "socks5");
-            json.put("proxyHost", host == null ? "" : host.trim());
+            json.put("requireProxyTls", proxyType.tls);
+            json.put("proxyScheme", proxyType.http ? "http" : "socks5");
+            String endpoint = host == null ? "" : host.trim();
+            json.put("proxyHost", endpoint);
+            if (proxyType.tls) {
+                json.put("proxyTlsFingerprint", com.example.proxyclient.util.ProxyCertificatePin.normalize(tlsFingerprint));
+                json.put("proxyTlsServerName",
+                        com.example.proxyclient.util.Validators.tlsIdentity(endpoint, tlsServerName));
+            }
             json.put("proxyPort", port);
             json.put("authEnabled", authEnabled);
             json.put("proxyUsername", !authEnabled || username == null ? "" : username);
             json.put("proxyPassword", !authEnabled || password == null ? "" : password);
             json.put("compatProfile", compatibilityProfile());
             json.put("udpPolicy", requestedUdpPolicy());
-            json.put("udpgwServer", proxyType == ProxyType.HTTP ? "" : getUdpGatewayServerSafe());
+            json.put("udpgwServer", proxyType.tls || proxyType.http ? "" : getUdpGatewayServerSafe());
             json.put("udpgwConnections", 5);
             json.put("udpgwKeepaliveSeconds", 30);
             json.put("dnsMode", resolvedDnsMode());
@@ -185,7 +207,7 @@ public class EngineConfig {
     }
 
     public String buildProxyUrl() {
-        String scheme = proxyType == ProxyType.HTTP ? "http" : "socks5";
+        String scheme = proxyType.http ? "http" : "socks5";
         StringBuilder builder = new StringBuilder();
         builder.append(scheme).append("://");
         // Keep credentials out of every URL. Native receives the original bytes

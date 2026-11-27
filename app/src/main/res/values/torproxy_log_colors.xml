@@ -1,0 +1,8 @@
+<resources>
+    <color name="tp_log_detail_surface">#FFFFFF</color>
+    <color name="tp_log_detail_text">#17232B</color>
+    <color name="tp_log_detail_muted">#4B5C66</color>
+    <color name="tp_log_success_text">#166345</color>
+    <color name="tp_log_warning_text">#7B4D10</color>
+    <color name="tp_log_failure_text">#9E292A</color>
+</resources>

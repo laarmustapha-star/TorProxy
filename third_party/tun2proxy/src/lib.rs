@@ -138,6 +138,93 @@ async fn create_tcp_stream(socket_queue: &Option<Arc<SocketQueue>>, peer: Socket
     }}).await.map_err(|_| std::io::Error::new(ErrorKind::TimedOut, "Proxy TCP connection timed out"))?
 }
 
+trait ProxyIo: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> ProxyIo for T {}
+
+type ProxyTls = (tokio_rustls::TlsConnector, tokio_rustls::rustls::pki_types::ServerName<'static>);
+
+use tokio_rustls::rustls::{
+    self, client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
+    crypto::{verify_tls12_signature, verify_tls13_signature, WebPkiSupportedAlgorithms},
+    pki_types::{CertificateDer, ServerName, UnixTime}, DigitallySignedStruct, SignatureScheme,
+};
+
+#[derive(Debug)]
+struct PinnedProxyCertificate {
+    expected: [u8; 32],
+    algorithms: WebPkiSupportedAlgorithms,
+}
+
+impl ServerCertVerifier for PinnedProxyCertificate {
+    fn verify_server_cert(
+        &self, leaf: &CertificateDer<'_>, _: &[CertificateDer<'_>],
+        _: &ServerName<'_>, _: &[u8], _: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, rustls::Error> {
+        let hash = ring::digest::digest(&ring::digest::SHA256, leaf.as_ref());
+        if hash.as_ref() != self.expected.as_slice() {
+            return Err(rustls::Error::General("Proxy certificate fingerprint differs".into()));
+        }
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self, message: &[u8], certificate: &CertificateDer<'_>, signature: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls12_signature(message, certificate, signature, &self.algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self, message: &[u8], certificate: &CertificateDer<'_>, signature: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(message, certificate, signature, &self.algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.algorithms.supported_schemes()
+    }
+}
+
+fn proxy_tls(name: String, fingerprint: Option<&str>) -> crate::Result<ProxyTls> {
+    let server = ServerName::try_from(name).map_err(|_| "Invalid proxy TLS server name")?;
+    let provider = rustls::crypto::ring::default_provider();
+    let algorithms = provider.signature_verification_algorithms;
+    let builder = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let config = if let Some(pin) = fingerprint.filter(|value| !value.is_empty()) {
+        if pin.len() != 64 || !pin.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid proxy certificate fingerprint".into());
+        }
+        let mut expected = [0; 32];
+        for (i, byte) in expected.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&pin[i * 2..i * 2 + 2], 16)
+                .map_err(|_| "Invalid proxy certificate fingerprint")?;
+        }
+        builder.dangerous()
+            .with_custom_certificate_verifier(Arc::new(PinnedProxyCertificate { expected, algorithms }))
+            .with_no_client_auth()
+    } else {
+        let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        builder.with_root_certificates(roots).with_no_client_auth()
+    };
+    Ok((tokio_rustls::TlsConnector::from(Arc::new(config)), server))
+}
+
+async fn open_proxy_stream(
+    socket_queue: &Option<Arc<SocketQueue>>,
+    peer: SocketAddr,
+    timeout: Duration,
+    tls: Option<&ProxyTls>,
+) -> std::io::Result<Box<dyn ProxyIo>> {
+    let socket = create_tcp_stream(socket_queue, peer, timeout).await?;
+    if let Some((connector, server)) = tls {
+        let stream = tokio::time::timeout(timeout, connector.connect(server.clone(), socket))
+            .await.map_err(|_| std::io::Error::new(ErrorKind::TimedOut, "Proxy TLS handshake timed out"))??;
+        return Ok(Box::new(stream));
+    }
+    Ok(Box::new(socket))
+}
+
 async fn create_udp_stream(socket_queue: &Option<Arc<SocketQueue>>, peer: SocketAddr) -> std::io::Result<UdpStream> {
     match &socket_queue {
         None => UdpStream::connect(peer).await,
@@ -169,6 +256,16 @@ where
     let dns_addr = args.dns_addr;
     let ipv6_enabled = args.ipv6_enabled;
     let connect_timeout = Duration::from_secs(args.connect_timeout.max(1));
+    let proxy_tls = args.proxy_tls_name.clone().map(|name| proxy_tls(name, args.proxy_tls_fingerprint.as_deref())).transpose()?;
+    if proxy_tls.is_some() {
+        if !args.udp_drop || args.dns == ArgDns::Direct {
+            return Err("Proxy TLS requires TCP-only forwarding and non-direct DNS".into());
+        }
+        #[cfg(feature = "udpgw")]
+        if args.udpgw_server.is_some() {
+            return Err("UDP relay is unavailable with proxy TLS".into());
+        }
+    }
     let virtual_dns = if args.dns == ArgDns::Virtual {
         Some(Arc::new(Mutex::new(VirtualDns::new(args.virtual_dns_pool))))
     } else {
@@ -291,10 +388,11 @@ where
                 }
                 log::trace!("Session count {}", task_count.fetch_add(1, Relaxed).saturating_add(1));
                 let mut info = SessionInfo::new(tcp.local_addr(), tcp.peer_addr(), IpProtocol::Tcp);
+                let flow = report_flow(info);
                 if info.dst.port() == DNS_PORT && args.dns == ArgDns::Virtual {
                     let dns = virtual_dns.clone().expect("Virtual DNS mode creates a cache");
                     tokio::spawn(async move {
-                        if let Err(err) = handle_virtual_dns_tcp_session(tcp, dns).await {
+                        if let Err(err) = handle_virtual_dns_tcp_session(tcp, dns, flow).await {
                             log::debug!("Virtual TCP DNS session ended: {err}");
                         }
                         task_count.fetch_sub(1, Relaxed);
@@ -313,8 +411,9 @@ where
                 };
                 let proxy_handler = mgr.new_proxy_handler(info, domain_name, false).await?;
                 let socket_queue = socket_queue.clone();
+                let proxy_tls = proxy_tls.clone();
                 tokio::spawn(async move {
-                    if let Err(err) = handle_tcp_session(tcp, proxy_handler, socket_queue, connect_timeout).await {
+                    if let Err(err) = handle_tcp_session(tcp, proxy_handler, socket_queue, connect_timeout, flow, proxy_tls.as_ref()).await {
                         log::error!("{info} error \"{err}\"");
                     }
                     log::trace!("Session count {}", task_count.fetch_sub(1, Relaxed).saturating_sub(1));
@@ -337,6 +436,7 @@ where
                 }
                 log::trace!("Session count {}", task_count.fetch_add(1, Relaxed).saturating_add(1));
                 let mut info = SessionInfo::new(udp.local_addr(), udp.peer_addr(), IpProtocol::Udp);
+                let flow = report_flow(info);
                 if info.dst.port() == DNS_PORT {
                     if is_private_ip(info.dst.ip()) || is_dns_stub(info.dst.ip()) {
                         info.dst.set_ip(dns_addr); // !!! Here we change the destination address to remote DNS server!!!
@@ -345,8 +445,9 @@ where
                         info.protocol = IpProtocol::Tcp;
                         let proxy_handler = mgr.new_proxy_handler(info, None, false).await?;
                         let socket_queue = socket_queue.clone();
+                        let proxy_tls = proxy_tls.clone();
                         tokio::spawn(async move {
-                            if let Err(err) = handle_dns_over_tcp_session(udp, proxy_handler, socket_queue, ipv6_enabled, connect_timeout).await {
+                            if let Err(err) = handle_dns_over_tcp_session(udp, proxy_handler, socket_queue, ipv6_enabled, connect_timeout, flow, proxy_tls.as_ref()).await {
                                 log::error!("{info} error \"{err}\"");
                             }
                             log::trace!("Session count {}", task_count.fetch_sub(1, Relaxed).saturating_sub(1));
@@ -356,7 +457,7 @@ where
                     if args.dns == ArgDns::Virtual {
                         tokio::spawn(async move {
                             if let Some(virtual_dns) = virtual_dns {
-                                if let Err(err) = handle_virtual_dns_session(udp, virtual_dns).await {
+                                if let Err(err) = handle_virtual_dns_session(udp, virtual_dns, flow).await {
                                     log::error!("{info} error \"{err}\"");
                                 }
                             }
@@ -434,7 +535,49 @@ fn is_dns_stub(address: IpAddr) -> bool {
     address == IpAddr::V4(std::net::Ipv4Addr::new(198, 18, 0, 1))
 }
 
-async fn handle_virtual_dns_tcp_session<S>(mut stream: S, dns: Arc<Mutex<VirtualDns>>) -> crate::Result<()>
+type TrafficEventSink = Box<dyn Fn(i32, &str)>;
+thread_local! {
+    static TRAFFIC_EVENTS: std::cell::RefCell<Option<TrafficEventSink>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub fn set_thread_traffic_events(sink: Option<TrafficEventSink>) {
+    TRAFFIC_EVENTS.with(|slot| *slot.borrow_mut() = sink);
+}
+
+fn report_flow(info: SessionInfo) -> u64 {
+    let id = info.id();
+    let protocol = if info.protocol == IpProtocol::Tcp { 6 } else { 17 };
+    send_log(52, &format!("{id}|{protocol}|{}|{}|{}|{}",
+        info.src.ip(), info.src.port(), info.dst.ip(), info.dst.port()));
+    id
+}
+
+fn send_log(level: i32, value: &str) {
+    TRAFFIC_EVENTS.with(|slot| {
+        if let Some(sink) = slot.borrow().as_ref() {
+            sink(level, value);
+        }
+    });
+}
+
+fn emit_traffic_event(flow: u64, kind: &str, target: &str, qtype: u16) {
+    if target.is_empty() || target.len() > 260 ||
+        !target.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-:[]".contains(&b)) {
+        return;
+    }
+    send_log(51, &format!("{flow}|{kind}|{target}|{qtype}"));
+}
+
+fn report_dns(flow: u64, kind: &str, data: &[u8]) {
+    if let Ok(message) = dns::parse_data_to_dns_message(data, false) {
+        for question in message.queries() {
+            emit_traffic_event(flow, kind, &question.name().to_ascii(), u16::from(question.query_type()));
+        }
+    }
+}
+
+async fn handle_virtual_dns_tcp_session<S>(mut stream: S, dns: Arc<Mutex<VirtualDns>>, flow: u64) -> crate::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -450,6 +593,7 @@ where
         let (response, _, _) = dns.lock().await.generate_query(&query)?;
         stream.write_u16(u16::try_from(response.len())?).await?;
         stream.write_all(&response).await?;
+        report_dns(flow, "DNS_LOCAL", &query);
     }
 }
 
@@ -471,7 +615,7 @@ fn take_dns_frames(pending: &mut Vec<u8>) -> crate::Result<Vec<Vec<u8>>> {
     Ok(messages)
 }
 
-async fn handle_virtual_dns_session(mut udp: IpStackUdpStream, dns: Arc<Mutex<VirtualDns>>) -> crate::Result<()> {
+async fn handle_virtual_dns_session(mut udp: IpStackUdpStream, dns: Arc<Mutex<VirtualDns>>, flow: u64) -> crate::Result<()> {
     let mut buf = [0_u8; 4096];
     loop {
         let len = match udp.read(&mut buf).await {
@@ -487,6 +631,7 @@ async fn handle_virtual_dns_session(mut udp: IpStackUdpStream, dns: Arc<Mutex<Vi
         }
         let (msg, qname, ip) = dns.lock().await.generate_query(&buf[..len])?;
         udp.write_all(&msg).await?;
+        report_dns(flow, "DNS_LOCAL", &buf[..len]);
         log::debug!("Virtual DNS query: {qname} -> {ip}");
     }
     Ok(())
@@ -520,21 +665,36 @@ async fn handle_tcp_session(
     proxy_handler: Arc<Mutex<dyn ProxyHandler>>,
     socket_queue: Option<Arc<SocketQueue>>,
     connect_timeout: Duration,
+    flow: u64,
+    proxy_tls: Option<&ProxyTls>,
 ) -> crate::Result<()> {
-    let (session_info, server_addr) = {
+    let (session_info, server_addr, domain) = {
         let handler = proxy_handler.lock().await;
 
-        (handler.get_session_info(), handler.get_server_addr())
+        (handler.get_session_info(), handler.get_server_addr(), handler.get_domain_name())
     };
 
-    let mut server = create_tcp_stream(&socket_queue, server_addr, connect_timeout).await?;
+    let target = match domain {
+        Some(name) => format!("{}:{}", name, session_info.dst.port()),
+        None => session_info.dst.to_string(),
+    };
+    let mut server = match open_proxy_stream(&socket_queue, server_addr, connect_timeout, proxy_tls).await {
+        Ok(stream) => stream,
+        Err(e) => {
+            emit_traffic_event(flow, "PROXY_UNREACHABLE", &target, 0);
+            return Err(e.into());
+        }
+    };
 
     log::info!("Beginning {session_info}");
 
     if let Err(e) = handle_proxy_session(&mut server, proxy_handler.clone(), connect_timeout).await {
+        emit_traffic_event(flow, "HANDSHAKE_FAILED", &target, 0);
         tcp_stack.shutdown().await?;
         return Err(e);
     }
+
+    emit_traffic_event(flow, "TUNNEL_ACCEPTED", &target, 0);
 
     // A CONNECT response may arrive in the same read as tunnel data.
     // Deliver bytes already buffered by the proxy handler before copying sockets.
@@ -799,6 +959,8 @@ async fn handle_dns_over_tcp_session(
     socket_queue: Option<Arc<SocketQueue>>,
     ipv6_enabled: bool,
     connect_timeout: Duration,
+    flow: u64,
+    proxy_tls: Option<&ProxyTls>,
 ) -> crate::Result<()> {
     let (session_info, server_addr) = {
         let handler = proxy_handler.lock().await;
@@ -806,7 +968,7 @@ async fn handle_dns_over_tcp_session(
         (handler.get_session_info(), handler.get_server_addr())
     };
 
-    let mut server = create_tcp_stream(&socket_queue, server_addr, connect_timeout).await?;
+    let mut server = open_proxy_stream(&socket_queue, server_addr, connect_timeout, proxy_tls).await?;
 
     log::info!("Beginning {session_info}");
 
@@ -849,6 +1011,9 @@ async fn handle_dns_over_tcp_session(
                         dns::remove_ipv6_entries(&mut message);
                     }
                     udp_stack.write_all(&message.to_vec()?).await?;
+                    for question in message.queries() {
+                        emit_traffic_event(flow, "DNS_UPSTREAM", &question.name().to_ascii(), u16::from(question.query_type()));
+                    }
                 }
             }
         }
@@ -862,12 +1027,12 @@ async fn handle_dns_over_tcp_session(
 /// This function is used to handle the business logic of tun2proxy and SOCKS5 server.
 /// When handling UDP proxy, the return value UDP associate IP address is the result of this business logic.
 /// However, when handling TCP business logic, the return value Ok(None) is meaningless, just indicating that the operation was successful.
-async fn handle_proxy_session(server: &mut TcpStream, proxy_handler: Arc<Mutex<dyn ProxyHandler>>, timeout: Duration) -> crate::Result<Option<SocketAddr>> {
+async fn handle_proxy_session(server: &mut (impl AsyncRead + AsyncWrite + Unpin), proxy_handler: Arc<Mutex<dyn ProxyHandler>>, timeout: Duration) -> crate::Result<Option<SocketAddr>> {
     tokio::time::timeout(timeout, handle_proxy_session_inner(server, proxy_handler))
         .await.map_err(|_| Error::from("Proxy handshake timed out"))?
 }
 
-async fn handle_proxy_session_inner(server: &mut TcpStream, proxy_handler: Arc<Mutex<dyn ProxyHandler>>) -> crate::Result<Option<SocketAddr>> {
+async fn handle_proxy_session_inner(server: &mut (impl AsyncRead + AsyncWrite + Unpin), proxy_handler: Arc<Mutex<dyn ProxyHandler>>) -> crate::Result<Option<SocketAddr>> {
     let mut launched = false;
     let mut proxy_handler = proxy_handler.lock().await;
     let dir = OutgoingDirection::ToServer;
@@ -1016,7 +1181,7 @@ mod torproxy_tests {
     async fn virtual_tcp_dns_handles_fragmented_and_multiple_queries() {
         let dns = Arc::new(Mutex::new(VirtualDns::new("198.18.0.0/15".parse().unwrap())));
         let (mut client, server) = tokio::io::duplex(4096);
-        let worker = tokio::spawn(handle_virtual_dns_tcp_session(server, dns));
+        let worker = tokio::spawn(handle_virtual_dns_tcp_session(server, dns, 0));
         let payload = query(RecordType::A);
         for _ in 0..2 {
             client.write_all(&[(payload.len() >> 8) as u8]).await.unwrap();
