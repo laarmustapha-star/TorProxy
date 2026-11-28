@@ -1,5 +1,7 @@
 package com.example.proxyclient.engine;
 
+import com.example.proxyclient.BuildConfig;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -100,7 +102,7 @@ public class EngineConfig {
         String value = safeLower(host);
         if (value.endsWith(".")) value = value.substring(0, value.length() - 1);
         return proxyType == ProxyType.SOCKS5
-                && (forceIproyal || value.equals("iproyal.com") || value.endsWith(".iproyal.com"));
+                && ((BuildConfig.DEBUG && forceIproyal) || value.equals("iproyal.com") || value.endsWith(".iproyal.com"));
     }
 
     public String compatibilityProfile() {

@@ -669,7 +669,8 @@ public class ProfileEditorFragment extends Fragment {
                     return;
                 }
                 showVerifiedCertificate(result.certificate);
-                if (binding.authSwitch.isChecked()) {
+                // A successful HTTP CONNECT does not prove that the proxy checked credentials.
+                if (!protocol.http && binding.authSwitch.isChecked()) {
                     for (com.google.android.material.textfield.TextInputLayout field :
                             new com.google.android.material.textfield.TextInputLayout[]{binding.usernameLayout, binding.passwordLayout}) {
                         field.setSuffixText("✓");
