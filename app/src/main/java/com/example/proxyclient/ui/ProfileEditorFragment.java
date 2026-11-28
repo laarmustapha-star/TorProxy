@@ -143,8 +143,7 @@ public class ProfileEditorFragment extends Fragment {
         viewModel.getDraftLiveData().observe(getViewLifecycleOwner(), draft -> { bindDraft(draft); scheduleVerification(); });
         viewModel.getEditorUiState().observe(getViewLifecycleOwner(), this::renderEditorUiState);
         viewModel.getValidationState().observe(getViewLifecycleOwner(), state -> {
-            binding.profileNameLayout.setError(binding.profileNameInput.length() == 0 && binding.hostInput.length() == 0
-                    ? null : state.profileNameError);
+            binding.profileNameLayout.setError(state.profileNameError);
             binding.hostLayout.setError(binding.hostInput.length() == 0 ? null : state.hostError);
             binding.tlsServerNameLayout.setError(state.tlsServerNameError);
             binding.tlsFingerprintLayout.setError(state.tlsFingerprintError);
@@ -170,6 +169,7 @@ public class ProfileEditorFragment extends Fragment {
             }
         };
 
+        binding.profileNameLayout.setHint(getString(R.string.profile_name_optional));
         binding.profileNameInput.addTextChangedListener(watcher);
         binding.hostInput.addTextChangedListener(watcher);
         binding.tlsServerNameInput.addTextChangedListener(watcher);

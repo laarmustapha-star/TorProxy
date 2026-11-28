@@ -279,6 +279,29 @@ public class MainViewModel extends AndroidViewModel {
             return;
         }
 
+        if (trim(draft.name).isEmpty()) {
+            profileRepository.getAllProfiles(profiles -> {
+                Set<String> usedNames = new HashSet<>();
+                if (profiles != null) {
+                    for (ProfileEntity profile : profiles) {
+                        if (!Objects.equals(profile.id, draft.id)) {
+                            usedNames.add(trim(profile.name).toLowerCase(java.util.Locale.ROOT));
+                        }
+                    }
+                }
+                int number = 1;
+                while (usedNames.contains(("Profile " + number).toLowerCase(java.util.Locale.ROOT))) {
+                    number++;
+                }
+                draft.name = "Profile " + number;
+                saveNamedDraft(draft, callback);
+            });
+            return;
+        }
+        saveNamedDraft(draft, callback);
+    }
+
+    private void saveNamedDraft(ProfileDraft draft, @Nullable OperationCallback<ProfileDraft> callback) {
         ProfileEntity entity = draft.toEntity();
         profileRepository.nameExists(entity.name, entity.id, exists -> {
             if (exists) {
@@ -741,7 +764,7 @@ public class MainViewModel extends AndroidViewModel {
 
     private ValidationState validate(ProfileDraft draft) {
         ValidationState state = new ValidationState();
-        state.profileNameError = Validators.validateProfileName(draft.name);
+        state.profileNameError = trim(draft.name).isEmpty() ? null : Validators.validateProfileName(draft.name);
         state.hostError = Validators.validateHost(draft.host);
         if (com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType).tls) {
             state.tlsServerNameError = Validators.validateOptionalTlsServerName(draft.tlsServerName);
