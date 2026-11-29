@@ -22,6 +22,14 @@ public class ProfileEntity {
     @NonNull
     public String host = "";
 
+    @NonNull
+    @androidx.room.ColumnInfo(defaultValue = "''")
+    public String tlsServerName = "";
+
+    @androidx.annotation.NonNull
+    @androidx.room.ColumnInfo(defaultValue = "''")
+    public String tlsFingerprint = "";
+
     public int port = 1080;
 
     public boolean authEnabled = false;

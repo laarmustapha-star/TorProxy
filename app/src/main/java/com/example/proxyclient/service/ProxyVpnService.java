@@ -454,7 +454,8 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
                 8_000,
                 240_000,
                 BuildConfig.DEBUG ? "info" : "warn",
-                new SettingsRepository(this).get().preferIpv6 && NetworkUtils.hasIpv6Connectivity(this), draft.forceIproyal
+                new SettingsRepository(this).get().preferIpv6 && NetworkUtils.hasIpv6Connectivity(this),
+                draft.forceIproyal, draft.tlsServerName, draft.tlsFingerprint
         );
     }
 
@@ -570,7 +571,18 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
         }
     }
 
+    public static Boolean observedSystemLockdown() {
+        synchronized (ownerLock) {
+            if (owner == null || Build.VERSION.SDK_INT < 29) return null;
+            try { return owner.isAlwaysOn() && owner.isLockdownEnabled(); }
+            catch (RuntimeException e) { return null; }
+        }
+    }
+
     private boolean isSystemLockdownActive() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) {
+            return false;
+        }
         try {
             return isAlwaysOn() && isLockdownEnabled();
         } catch (Throwable ignored) {
@@ -648,7 +660,7 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
                     if (recoveryPending) return;
                     controller.appendLog(result.message);
                     if (!result.available) {
-                        scheduleReconnect("Unable to verify HTTPS through the configured proxy");
+                        scheduleReconnect(result.message);
                         return;
                     }
                     consecutiveDnsFailures = 0;
@@ -912,9 +924,57 @@ public class ProxyVpnService extends VpnService implements EngineCallback {
         }
     }
 
+    // Native flow IDs are unique for the process. Keep only package names,
+    // never the socket tuple, and bound the cache for long-running sessions.
+    private final java.util.LinkedHashMap<String, String> flowPackages =
+            new java.util.LinkedHashMap<>(64, 0.75f, true);
+
+    private void attributeFlow(String message) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || message == null
+                || message.length() > 180) return;
+        String[] flow = message.split("[|]", -1);
+        if (flow.length != 6 || !flow[0].matches("[0-9]{1,20}")) return;
+        try {
+            int protocol = Integer.parseInt(flow[1]);
+            if (protocol != android.system.OsConstants.IPPROTO_TCP
+                    && protocol != android.system.OsConstants.IPPROTO_UDP) return;
+            ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+            if (manager == null) return;
+            int uid = manager.getConnectionOwnerUid(protocol,
+                    new java.net.InetSocketAddress(android.net.InetAddresses.parseNumericAddress(flow[2]),
+                            Integer.parseInt(flow[3])),
+                    new java.net.InetSocketAddress(android.net.InetAddresses.parseNumericAddress(flow[4]),
+                            Integer.parseInt(flow[5])));
+            if (uid < android.os.Process.FIRST_APPLICATION_UID) return;
+            String[] packages = getPackageManager().getPackagesForUid(uid);
+            if (packages == null || packages.length != 1
+                    || !packages[0].equals(getPackageManager().getNameForUid(uid))) return;
+            synchronized (flowPackages) {
+                flowPackages.put(flow[0], packages[0]);
+                if (flowPackages.size() > 4096)
+                    flowPackages.remove(flowPackages.keySet().iterator().next());
+            }
+        } catch (IllegalArgumentException | SecurityException ignored) {
+            // Socket closed, tuple unavailable, or VPN no longer owns the flow.
+        }
+    }
+
     @Override
     public void onLog(int level, String message) {
-        controller.appendLog(message);
+        if (level == 52) {
+            attributeFlow(message);
+        } else if (level == 51) {
+            if (message == null) return;
+            int separator = message.indexOf('|');
+            if (separator <= 0 || separator > 20) return;
+            String appPackage;
+            synchronized (flowPackages) {
+                appPackage = flowPackages.get(message.substring(0, separator));
+            }
+            controller.recordTraffic(message.substring(separator + 1), appPackage);
+        } else {
+            controller.appendLog(message);
+        }
     }
 
     @Nullable

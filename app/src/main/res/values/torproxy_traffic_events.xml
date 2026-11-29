@@ -1,0 +1,15 @@
+<resources>
+    <string name="tp_traffic_dns_local">DNS answered locally</string>
+    <string name="tp_traffic_dns_upstream">DNS response received</string>
+    <string name="tp_traffic_unreachable">Proxy socket failed</string>
+    <string name="tp_traffic_handshake">Proxy handshake failed</string>
+    <string name="tp_traffic_accepted">Proxy tunnel accepted</string>
+    <string name="tp_traffic_unknown_app">Unknown app</string>
+    <string name="tp_log_badge_session">VPN</string>
+    <string name="tp_log_badge_dns">DNS</string>
+    <string name="tp_log_badge_tcp">TCP</string>
+    <string name="tp_log_field_time">Time</string>
+    <string name="tp_log_field_app">Socket owner</string>
+    <string name="tp_log_field_target">Destination</string>
+    <string name="tp_log_field_outcome">Outcome</string>
+</resources>

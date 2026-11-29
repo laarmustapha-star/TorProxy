@@ -40,6 +40,7 @@ public class ProfileExportManager {
                 profile.put("name", entity.name);
                 profile.put("proxyType", entity.proxyType);
                 profile.put("host", entity.host);
+                profile.put("tlsServerName", entity.tlsServerName);
                 profile.put("port", entity.port);
                 profile.put("authEnabled", entity.authEnabled);
                 profile.put("dnsResolver", entity.dnsResolver);
@@ -90,6 +91,7 @@ public class ProfileExportManager {
                 entity.name = item.optString("name");
                 entity.proxyType = item.optString("proxyType", "SOCKS5");
                 entity.host = item.optString("host");
+                entity.tlsServerName = item.optString("tlsServerName", "");
                 entity.port = item.optInt("port", 1080);
                 entity.authEnabled = item.optBoolean("authEnabled", false);
                 entity.dnsResolver = item.optString("dnsResolver", "1.1.1.1");

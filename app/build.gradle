@@ -4,13 +4,13 @@ plugins {
 
 android {
     namespace 'com.example.proxyclient'
-    compileSdk 35
+    compileSdk 36
     ndkVersion "26.3.11579264"
 
     defaultConfig {
         applicationId "com.holalaa.torproxy"
         minSdk 26
-        targetSdk 35
+        targetSdk 36
         versionCode 6
         versionName "1.6.0"
         vectorDrawables {
@@ -88,6 +88,8 @@ dependencies {
     implementation 'com.google.code.findbugs:jsr305:3.0.2'
 
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.15.1'
+    testImplementation 'org.mockito:mockito-core:5.18.0'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
 }
@@ -129,6 +131,9 @@ tasks.register('buildRustAndroid') {
         include 'src/**/*.rs', 'Cargo.toml', 'Cargo.lock', 'build.rs'
     })
     inputs.files(fileTree("$rootDir/third_party/tun2proxy") {
+        include 'src/**/*.rs', 'Cargo.toml', 'build.rs'
+    })
+    inputs.files(fileTree("$rootDir/third_party/ipstack") {
         include 'src/**/*.rs', 'Cargo.toml', 'build.rs'
     })
     inputs.file("$rootDir/scripts/native_provenance.py")

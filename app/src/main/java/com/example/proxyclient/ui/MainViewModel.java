@@ -279,6 +279,29 @@ public class MainViewModel extends AndroidViewModel {
             return;
         }
 
+        if (trim(draft.name).isEmpty()) {
+            profileRepository.getAllProfiles(profiles -> {
+                Set<String> usedNames = new HashSet<>();
+                if (profiles != null) {
+                    for (ProfileEntity profile : profiles) {
+                        if (!Objects.equals(profile.id, draft.id)) {
+                            usedNames.add(trim(profile.name).toLowerCase(java.util.Locale.ROOT));
+                        }
+                    }
+                }
+                int number = 1;
+                while (usedNames.contains(("Profile " + number).toLowerCase(java.util.Locale.ROOT))) {
+                    number++;
+                }
+                draft.name = "Profile " + number;
+                saveNamedDraft(draft, callback);
+            });
+            return;
+        }
+        saveNamedDraft(draft, callback);
+    }
+
+    private void saveNamedDraft(ProfileDraft draft, @Nullable OperationCallback<ProfileDraft> callback) {
         ProfileEntity entity = draft.toEntity();
         profileRepository.nameExists(entity.name, entity.id, exists -> {
             if (exists) {
@@ -445,6 +468,21 @@ public class MainViewModel extends AndroidViewModel {
     public void requestDisconnect() {
         userCommand.incrementAndGet();
         connectionController.requestDisconnect(getApplication());
+    }
+
+    public void reviewProxyCertificate(@NonNull OperationCallback<ProxyConnectionTester.Result> callback) {
+        ProfileDraft draft = draftLiveData.getValue();
+        if (draft == null) return;
+        ProfileDraft copy = cloneDraft(draft);
+        ioExecutor.execute(() -> callbackOnSuccess(callback, ProxyConnectionTester.reviewProxyCertificate(copy, 5_000)));
+    }
+
+    public void inspectProxyCertificate(@NonNull OperationCallback<ProxyConnectionTester.Result> callback) {
+        ProfileDraft draft = draftLiveData.getValue();
+        if (draft == null) return;
+        ProfileDraft copy = cloneDraft(draft);
+        ioExecutor.execute(() -> callbackOnSuccess(callback,
+                ProxyConnectionTester.inspectProxyCertificate(copy, 5_000)));
     }
 
     public void testCurrentDraft(@NonNull OperationCallback<ProxyConnectionTester.Result> callback) {
@@ -695,6 +733,8 @@ public class MainViewModel extends AndroidViewModel {
                 && Objects.equals(trim(a.name), trim(b.name))
                 && Objects.equals(trim(a.proxyType), trim(b.proxyType))
                 && Objects.equals(trim(a.host), trim(b.host))
+                && Objects.equals(trim(a.tlsServerName), trim(b.tlsServerName))
+                && Objects.equals(trim(a.tlsFingerprint), trim(b.tlsFingerprint))
                 && Objects.equals(trim(a.port), trim(b.port))
                 && a.authEnabled == b.authEnabled
                 && Objects.equals(a.username, b.username)
@@ -724,15 +764,21 @@ public class MainViewModel extends AndroidViewModel {
 
     private ValidationState validate(ProfileDraft draft) {
         ValidationState state = new ValidationState();
-        state.profileNameError = Validators.validateProfileName(draft.name);
+        state.profileNameError = trim(draft.name).isEmpty() ? null : Validators.validateProfileName(draft.name);
         state.hostError = Validators.validateHost(draft.host);
+        if (com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType).tls) {
+            state.tlsServerNameError = Validators.validateOptionalTlsServerName(draft.tlsServerName);
+            if (!com.example.proxyclient.util.ProxyCertificatePin.valid(draft.tlsFingerprint)) {
+                state.tlsFingerprintError = "Enter a SHA-256 fingerprint (64 hex digits).";
+            }
+        }
         state.portError = Validators.validatePort(draft.port);
         if (draft.authEnabled) {
             state.usernameError = Validators.validateRequired(draft.username, "Enter a username or disable authentication");
             state.passwordError = Validators.validateRequired(draft.password, "Enter a password or disable authentication");
         }
         state.dnsError = "proxy".equals(draft.dnsResolver) ? null : Validators.validateOptionalIpv4(draft.dnsResolver);
-        if (com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType) != com.example.proxyclient.engine.ProxyType.HTTP && draft.udpGatewayEndpoint != null && !draft.udpGatewayEndpoint.trim().isEmpty()) {
+        if (!com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType).http && draft.udpGatewayEndpoint != null && !draft.udpGatewayEndpoint.trim().isEmpty()) {
             String value = draft.getUdpGatewayEndpointOrDefault();
             int lastColon = value.lastIndexOf(':');
             if (lastColon <= 0 || lastColon == value.length() - 1) {
@@ -760,7 +806,12 @@ public class MainViewModel extends AndroidViewModel {
             runOnMainThread(() -> httpWarningLiveData.setValue(null));
             return;
         }
-        if (com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType) == com.example.proxyclient.engine.ProxyType.HTTP) {
+        if (com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType).tls) {
+            runOnMainThread(() -> httpWarningLiveData.setValue(
+                    "TLS mode uses proxy DNS and TCP. UDP relay is unavailable."));
+            return;
+        }
+        if (com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType).http) {
             runOnMainThread(() -> httpWarningLiveData.setValue("HTTP mode is optimised for web and app traffic through virtual DNS. Leave Split Apps on All apps for full-device coverage."));
         } else if (com.example.proxyclient.engine.EngineConfig.usesIproyalSocksCompatibility(
                 com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType), draft.host, draft.forceIproyal)) {
@@ -781,6 +832,8 @@ public class MainViewModel extends AndroidViewModel {
         draft.proxyType = source.proxyType;
         draft.forceIproyal = source.forceIproyal;
         draft.host = source.host;
+        draft.tlsServerName = source.tlsServerName;
+        draft.tlsFingerprint = source.tlsFingerprint;
         draft.port = source.port;
         draft.authEnabled = source.authEnabled;
         draft.username = source.username;
@@ -848,6 +901,8 @@ public class MainViewModel extends AndroidViewModel {
     public static class ValidationState {
         public String profileNameError;
         public String hostError;
+        public String tlsServerNameError;
+        public String tlsFingerprintError;
         public String portError;
         public String usernameError;
         public String passwordError;
@@ -858,6 +913,8 @@ public class MainViewModel extends AndroidViewModel {
         public boolean isValid() {
             return isEmpty(profileNameError)
                     && isEmpty(hostError)
+                    && isEmpty(tlsServerNameError)
+                    && isEmpty(tlsFingerprintError)
                     && isEmpty(portError)
                     && isEmpty(usernameError)
                     && isEmpty(passwordError)

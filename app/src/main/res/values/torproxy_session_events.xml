@@ -1,0 +1,14 @@
+<resources>
+    <string name="tp_log_info">Session</string>
+    <string name="tp_log_failure">Error</string>
+    <string name="tp_log_warning">Warning</string>
+    <string name="tp_log_idle">Connection stopped</string>
+    <string name="tp_log_connected">Connection started</string>
+    <string name="tp_log_stopping">Stopping connection</string>
+    <string name="tp_log_error">Connection failed</string>
+    <string name="tp_log_degraded">Connection needs attention</string>
+    <string name="tp_log_retry">Reconnecting</string>
+    <string name="tp_log_start">Preparing connection</string>
+    <string name="tp_log_details">Event details</string>
+    <string name="tp_log_empty">Connection events will appear here.</string>
+</resources>

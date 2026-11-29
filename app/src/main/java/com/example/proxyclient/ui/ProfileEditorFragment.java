@@ -13,6 +13,8 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.proxyclient.R;
+import com.example.proxyclient.BuildConfig;
+import com.example.proxyclient.engine.ProxyType;
 import com.example.proxyclient.data.ProfileEntity;
 import com.example.proxyclient.databinding.FragmentProfileEditorBinding;
 import com.example.proxyclient.service.ConnectionSnapshot;
@@ -56,10 +58,13 @@ public class ProfileEditorFragment extends Fragment {
         ((View) binding.settingsQuickButton.getParent()).setVisibility(View.GONE);
         bindDraft(viewModel.getDraftLiveData().getValue());
         setupListeners();
-        binding.protocolMenu.setSimpleItems(new String[]{"SOCKS5","HTTP"});
-        binding.protocolMenu.setOnItemClickListener((parent,item,position,id) ->
-            binding.proxyTypeGroup.check(position==1 ? R.id.radioHttp : R.id.radioSocks5));
-
+        binding.protocolMenu.setSimpleItems(new String[]{"HTTP", "HTTP + TLS", "SOCKS5", "SOCKS5 + TLS"});
+        binding.protocolMenu.setOnItemClickListener((parent, item, position, id) -> {
+            viewModel.enterEditMode();
+            pushDraft();
+        });
+        binding.testProfileButton.setOnClickListener(v -> verifyVisibleDraft(true));
+        binding.proxyCertificateInput.setOnClickListener(v -> openCertificateSheet());
 
         binding.savedProfilesInput.setThreshold(0);
         binding.advancedContent.setVisibility(View.GONE);
@@ -138,8 +143,10 @@ public class ProfileEditorFragment extends Fragment {
         viewModel.getDraftLiveData().observe(getViewLifecycleOwner(), draft -> { bindDraft(draft); scheduleVerification(); });
         viewModel.getEditorUiState().observe(getViewLifecycleOwner(), this::renderEditorUiState);
         viewModel.getValidationState().observe(getViewLifecycleOwner(), state -> {
-            binding.profileNameLayout.setError(binding.profileNameInput.length() == 0 ? null : state.profileNameError);
+            binding.profileNameLayout.setError(state.profileNameError);
             binding.hostLayout.setError(binding.hostInput.length() == 0 ? null : state.hostError);
+            binding.tlsServerNameLayout.setError(state.tlsServerNameError);
+            binding.tlsFingerprintLayout.setError(state.tlsFingerprintError);
             binding.portLayout.setError(binding.portInput.length() == 0 ? null : state.portError);
             binding.usernameLayout.setError(state.usernameError);
             binding.passwordLayout.setError(state.passwordError);
@@ -149,7 +156,7 @@ public class ProfileEditorFragment extends Fragment {
         });
         viewModel.getHttpWarningLiveData().observe(getViewLifecycleOwner(), warning -> {
             binding.httpModeWarning.setText(warning == null ? "" : warning);
-            binding.httpModeWarning.setVisibility(warning == null || warning.isEmpty() ? View.GONE : View.VISIBLE);
+            binding.httpModeWarning.setVisibility(!BuildConfig.DEBUG || warning == null || warning.isEmpty() ? View.GONE : View.VISIBLE);
         });
         viewModel.getConnectionSnapshot().observe(getViewLifecycleOwner(), this::renderConnectionState);
     }
@@ -162,8 +169,11 @@ public class ProfileEditorFragment extends Fragment {
             }
         };
 
+        binding.profileNameLayout.setHint(getString(R.string.profile_name_optional));
         binding.profileNameInput.addTextChangedListener(watcher);
         binding.hostInput.addTextChangedListener(watcher);
+        binding.tlsServerNameInput.addTextChangedListener(watcher);
+        binding.tlsFingerprintInput.addTextChangedListener(watcher);
         binding.portInput.addTextChangedListener(watcher);
         binding.usernameInput.addTextChangedListener(watcher);
         binding.passwordInput.addTextChangedListener(watcher);
@@ -250,6 +260,8 @@ public class ProfileEditorFragment extends Fragment {
         profilePickerOpen = false;
         updateField(binding.profileNameInput, draft.name);
         updateField(binding.hostInput, draft.host);
+        updateField(binding.tlsServerNameInput, draft.tlsServerName);
+        updateField(binding.tlsFingerprintInput, draft.tlsFingerprint);
         updateField(binding.portInput, draft.port);
         if (binding.authSwitch.isChecked() != draft.authEnabled) {
             binding.authSwitch.setChecked(draft.authEnabled);
@@ -263,13 +275,14 @@ public class ProfileEditorFragment extends Fragment {
         if (!binding.autoReconnectSwitch.isChecked()) {
             binding.autoReconnectSwitch.setChecked(true);
         }
-        int expectedType = com.example.proxyclient.engine.ProxyType.fromRaw(draft.proxyType) == com.example.proxyclient.engine.ProxyType.HTTP ? R.id.radioHttp : R.id.radioSocks5;
-        binding.protocolMenu.setText(expectedType == R.id.radioHttp ? "HTTP" : "SOCKS5", false);
-        if (binding.proxyTypeGroup.getCheckedChipId() != expectedType) {
-            binding.proxyTypeGroup.check(expectedType);
-        }
+        ProxyType protocol = ProxyType.fromRaw(draft.proxyType);
+        binding.protocolMenu.setText(protocol.label, false);
+        binding.testProfileButton.setVisibility(View.VISIBLE);
+        binding.proxyCertificateLayout.setVisibility(protocol.tls ? View.VISIBLE : View.GONE);
+        binding.tlsServerNameLayout.setVisibility(protocol.tls ? View.VISIBLE : View.GONE);
+        binding.tlsFingerprintLayout.setVisibility(protocol.tls ? View.VISIBLE : View.GONE);
         binding.iproyalSwitch.setChecked(draft.forceIproyal);
-        binding.iproyalSwitch.setVisibility(expectedType == R.id.radioSocks5 ? View.VISIBLE : View.GONE);
+        binding.iproyalSwitch.setVisibility(BuildConfig.DEBUG && !protocol.http && !protocol.tls ? View.VISIBLE : View.GONE);
         int expectedSplit = R.id.radioAllApps;
         if (SplitTunnelMode.INCLUDE_ONLY.equals(draft.splitTunnelMode)) {
             expectedSplit = R.id.radioIncludeApps;
@@ -306,6 +319,8 @@ public class ProfileEditorFragment extends Fragment {
         binding.savedProfilesInput.setEnabled(enabled);
         binding.profileNameInput.setEnabled(enabled);
         binding.hostInput.setEnabled(enabled);
+        binding.tlsServerNameInput.setEnabled(enabled);
+        binding.tlsFingerprintInput.setEnabled(enabled);
         binding.portInput.setEnabled(enabled);
         binding.authSwitch.setEnabled(enabled);
         binding.iproyalSwitch.setEnabled(enabled);
@@ -345,6 +360,8 @@ public class ProfileEditorFragment extends Fragment {
         }
         draft.name = valueOf(binding.profileNameInput);
         draft.host = valueOf(binding.hostInput);
+        draft.tlsServerName = valueOf(binding.tlsServerNameInput);
+        draft.tlsFingerprint = valueOf(binding.tlsFingerprintInput);
         draft.port = valueOf(binding.portInput);
         draft.authEnabled = binding.authSwitch.isChecked();
         draft.username = valueOf(binding.usernameInput);
@@ -352,7 +369,7 @@ public class ProfileEditorFragment extends Fragment {
         draft.dnsResolver = valueOf(binding.dnsInput);
         draft.udpGatewayEndpoint = valueOf(binding.udpRelayInput);
         draft.autoReconnect = true;
-        draft.proxyType = binding.proxyTypeGroup.getCheckedChipId() == R.id.radioHttp ? "HTTP" : "SOCKS5";
+        draft.proxyType = ProxyType.fromRaw(binding.protocolMenu.getText().toString()).label;
         draft.forceIproyal = "SOCKS5".equals(draft.proxyType) && binding.iproyalSwitch.isChecked();
         int splitId = binding.splitModeGroup.getCheckedChipId();
         draft.splitTunnelMode = splitId == R.id.radioIncludeApps ? SplitTunnelMode.INCLUDE_ONLY
@@ -425,12 +442,18 @@ public class ProfileEditorFragment extends Fragment {
     private final android.os.Handler checkHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private long checkRevision;
     private boolean checking;
-    private final Runnable verifyDraft = this::verifyVisibleDraft;
+    private String verifiedCertificate;
+    private final Runnable verifyDraft = this::verifyAutomatically;
 
     private void scheduleVerification() {
+        if (certificateSheet != null) certificateSheet.dismiss();
         checkRevision++;
         checkHandler.removeCallbacks(verifyDraft);
         if (binding == null) return;
+        verifiedCertificate = null;
+        binding.proxyCertificateInput.setText(R.string.proxy_tls_certificate_pending);
+        binding.proxyCertificateLayout.setError(null);
+        binding.proxyCertificateLayout.setSuffixText(null);
         binding.usernameLayout.setSuffixText(null);
         binding.passwordLayout.setSuffixText(null);
         binding.hostLayout.setEndIconMode(com.google.android.material.textfield.TextInputLayout.END_ICON_NONE);
@@ -438,33 +461,217 @@ public class ProfileEditorFragment extends Fragment {
         checkHandler.postDelayed(verifyDraft, 900);
     }
 
-    private void verifyVisibleDraft() {
+    private void verifyAutomatically() {
+        if (binding == null || !binding.getRoot().isShown()) return;
+        ProxyType protocol = ProxyType.fromRaw(binding.protocolMenu.getText().toString());
+        if (!protocol.tls) {
+            verifyVisibleDraft(false);
+            return;
+        }
+        if (com.example.proxyclient.util.Validators.validateOptionalTlsServerName(
+                valueOf(binding.tlsServerNameInput)) != null) return;
+        String port = valueOf(binding.portInput);
+        if (valueOf(binding.hostInput).isEmpty() || !port.matches("[0-9]{1,5}")) return;
+        int number = Integer.parseInt(port);
+        if (number < 1 || number > 65535) return;
+        long revision = checkRevision;
+        viewModel.inspectProxyCertificate(new MainViewModel.OperationCallback<com.example.proxyclient.util.ProxyConnectionTester.Result>() {
+            @Override public void onSuccess(com.example.proxyclient.util.ProxyConnectionTester.Result result) {
+                if (binding == null || revision != checkRevision) return;
+                if (result.available) {
+                    showVerifiedCertificate(result.certificate);
+                    verifyVisibleDraft(false);
+                } else {
+                    binding.proxyCertificateInput.setText(R.string.proxy_tls_certificate_unverified);
+                    binding.proxyCertificateLayout.setError(connectionMessage(result.message));
+                }
+            }
+            @Override public void onError(String message) {
+                if (binding != null && revision == checkRevision) {
+                    binding.proxyCertificateLayout.setError(connectionMessage(message));
+                }
+            }
+        });
+    }
+
+    private com.google.android.material.bottomsheet.BottomSheetDialog certificateSheet;
+    private boolean certificateReviewRunning;
+
+    private void openCertificateSheet() {
+        if (binding == null || !isResumed() || certificateSheet != null || certificateReviewRunning) return;
+        int nightMode = getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        int theme = nightMode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+                ? R.style.ProxyCertificateDark : R.style.ProxyCertificateLight;
+        var context = new androidx.appcompat.view.ContextThemeWrapper(requireContext(), theme);
+        var sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(context);
+        certificateSheet = sheet;
+        sheet.setOnDismissListener(dialog -> {
+            if (certificateSheet == sheet) certificateSheet = null;
+        });
+        if (verifiedCertificate != null) {
+            renderCertificateSheet(sheet, verifiedCertificate, true, null);
+            sheet.show();
+            return;
+        }
+        certificateReviewRunning = true;
+        long revision = checkRevision;
+        renderCertificateSheet(sheet, null, false, getString(R.string.proxy_sheet_checking));
+        sheet.show();
+        viewModel.reviewProxyCertificate(new MainViewModel.OperationCallback<com.example.proxyclient.util.ProxyConnectionTester.Result>() {
+            @Override public void onSuccess(com.example.proxyclient.util.ProxyConnectionTester.Result result) {
+                finish(result.certificate, result.message);
+            }
+            @Override public void onError(String message) { finish(null, message); }
+            private void finish(String details, String message) {
+                certificateReviewRunning = false;
+                if (binding == null || revision != checkRevision || certificateSheet != sheet
+                        || !sheet.isShowing() || !isResumed()) return;
+                renderCertificateSheet(sheet, details, false, details == null ? connectionMessage(message) : null);
+            }
+        });
+    }
+
+    private void renderCertificateSheet(
+            com.google.android.material.bottomsheet.BottomSheetDialog sheet,
+            String details, boolean verified, String message) {
+        var context = sheet.getContext();
+        var scroll = new android.widget.ScrollView(context);
+        var content = new android.widget.LinearLayout(context);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        float density = getResources().getDisplayMetrics().density;
+        int inset = Math.round(24 * density);
+        content.setPadding(inset, inset, inset, inset);
+        scroll.addView(content);
+        addCertificateText(content, getString(R.string.proxy_tls_certificate_label), 24, true);
+        if (details == null) {
+            addCertificateText(content, message, 16, false).setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        } else {
+            addCertificateText(content, getString(verified ? R.string.proxy_editor_certificate_verified
+                    : R.string.proxy_tls_certificate_unverified), 16, true);
+            addCertificateRow(content, R.string.proxy_sheet_server, certificateValue(details, "Issued to: "));
+            addCertificateRow(content, R.string.proxy_sheet_issuer, certificateValue(details, "Issued by: "));
+            addCertificateRow(content, R.string.proxy_sheet_expires, certificateValue(details, "Expires: "));
+            var more = new com.google.android.material.button.MaterialButton(context);
+            more.setText(R.string.proxy_sheet_details);
+            var extra = new android.widget.LinearLayout(context);
+            extra.setOrientation(android.widget.LinearLayout.VERTICAL);
+            extra.setVisibility(View.GONE);
+            String fingerprint = certificateValue(details, "SHA-256: ");
+            addCertificateRow(extra, R.string.proxy_sheet_valid_from, certificateValue(details, "Valid from: "));
+            if (fingerprint.matches("(?i)([0-9a-f]{2}:){31}[0-9a-f]{2}")) {
+                addCertificateRow(extra, R.string.proxy_sheet_fingerprint, fingerprint);
+                if (!verified) addCertificateText(extra, getString(R.string.proxy_sheet_compare), 14, false);
+                var copy = new com.google.android.material.button.MaterialButton(context);
+                copy.setText(R.string.proxy_sheet_copy);
+                copy.setOnClickListener(v -> {
+                    android.content.ClipboardManager clipboard =
+                            context.getSystemService(android.content.ClipboardManager.class);
+                    if (clipboard != null) {
+                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                                getString(R.string.proxy_sheet_fingerprint), fingerprint));
+                        if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context,
+                                R.string.proxy_sheet_copied, Toast.LENGTH_SHORT).show();
+                    }
+                });
+                extra.addView(copy);
+            }
+            more.setOnClickListener(v -> {
+                boolean expand = extra.getVisibility() != View.VISIBLE;
+                extra.setVisibility(expand ? View.VISIBLE : View.GONE);
+                more.setText(expand ? R.string.proxy_sheet_hide_details : R.string.proxy_sheet_details);
+            });
+            content.addView(more);
+            content.addView(extra);
+        }
+        var close = new com.google.android.material.button.MaterialButton(context);
+        close.setText(R.string.proxy_sheet_done);
+        close.setOnClickListener(v -> sheet.dismiss());
+        content.addView(close);
+        sheet.setContentView(scroll);
+    }
+
+    private void addCertificateRow(android.widget.LinearLayout parent, int label, String value) {
+        if (value.isEmpty()) return;
+        var caption = addCertificateText(parent, getString(label), 13, true);
+        caption.setPadding(0, Math.round(12 * getResources().getDisplayMetrics().density), 0, 0);
+        addCertificateText(parent, value, 16, false);
+    }
+
+    private android.widget.TextView addCertificateText(
+            android.widget.LinearLayout parent, String value, int size, boolean bold) {
+        var label = new androidx.appcompat.widget.AppCompatTextView(parent.getContext());
+        label.setText(value);
+        label.setTextSize(size);
+        if (bold) label.setTypeface(label.getTypeface(), android.graphics.Typeface.BOLD);
+        parent.addView(label);
+        return label;
+    }
+
+    private static String certificateValue(String details, String prefix) {
+        for (String line : details.split("\n")) {
+            if (line.startsWith(prefix)) return line.substring(prefix.length());
+        }
+        return "";
+    }
+
+    @Override public void onDestroyView() {
+        checkRevision++;
+        checkHandler.removeCallbacks(verifyDraft);
+        if (certificateSheet != null) certificateSheet.dismiss();
+        certificateSheet = null;
+        binding = null;
+        super.onDestroyView();
+    }
+
+    private void showVerifiedCertificate(String details) {
+        if (details == null) return;
+        verifiedCertificate = details;
+        String subject = details.split("\n", 2)[0].replaceFirst("^Issued to: ", "");
+        binding.proxyCertificateInput.setText(subject);
+        binding.proxyCertificateLayout.setError(null);
+        binding.proxyCertificateLayout.setSuffixText("✓");
+        binding.proxyCertificateLayout.getSuffixTextView().setContentDescription(
+                getString(R.string.proxy_editor_certificate_verified));
+    }
+
+    private void verifyVisibleDraft(boolean manual) {
         if (binding == null || !binding.getRoot().isShown() || checking
                 || !getViewLifecycleOwner().getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
                 || !viewModel.validateCurrentDraft().isValid()
                 || !binding.hostInput.isEnabled()) return;
+        ProxyType protocol = ProxyType.fromRaw(binding.protocolMenu.getText().toString());
         checking = true;
+        binding.testProfileButton.setText(R.string.proxy_editor_testing);
         long revision = checkRevision;
         viewModel.testCurrentDraft(new MainViewModel.OperationCallback<com.example.proxyclient.util.ProxyConnectionTester.Result>() {
-            @Override public void onSuccess(com.example.proxyclient.util.ProxyConnectionTester.Result result) { finish(null); }
-            @Override public void onError(String message) { finish(message); }
-            private void finish(String failure) {
+            @Override public void onSuccess(com.example.proxyclient.util.ProxyConnectionTester.Result result) { finish(null, result); }
+            @Override public void onError(String message) { finish(message, null); }
+            private void finish(String failure, com.example.proxyclient.util.ProxyConnectionTester.Result result) {
                 checking = false;
+                if (binding != null) binding.testProfileButton.setText(R.string.proxy_tls_test);
                 if (binding == null || !binding.getRoot().isShown()) return;
                 if (revision != checkRevision) { scheduleVerification(); return; }
                 if (!binding.hostInput.isEnabled()) return;
+                if (manual || (failure != null && !isEndpointFailure(failure))) {
+                    showTestResult(failure == null, failure == null
+                            ? (BuildConfig.DEBUG ? result.message : getString(R.string.proxy_tls_test_passed))
+                            : connectionMessage(failure));
+                }
                 if (failure != null) {
                     if (binding.authSwitch.isChecked() && (failure.contains("rejected authentication.")
                             || failure.startsWith("SOCKS5 credentials"))) {
                         binding.usernameLayout.setError(getString(R.string.proxy_review_credentials));
                         binding.passwordLayout.setError(getString(R.string.proxy_review_credentials));
-                    } else {
+                    } else if (!protocol.tls || isEndpointFailure(failure)) {
                         binding.hostLayout.setError(getString(R.string.proxy_unverified_endpoint));
                         binding.portLayout.setError(getString(R.string.proxy_review_port));
                     }
                     return;
                 }
-                if (binding.authSwitch.isChecked()) {
+                showVerifiedCertificate(result.certificate);
+                // A successful HTTP CONNECT does not prove that the proxy checked credentials.
+                if (!protocol.http && binding.authSwitch.isChecked()) {
                     for (com.google.android.material.textfield.TextInputLayout field :
                             new com.google.android.material.textfield.TextInputLayout[]{binding.usernameLayout, binding.passwordLayout}) {
                         field.setSuffixText("✓");
@@ -486,7 +693,10 @@ public class ProfileEditorFragment extends Fragment {
     private void toggleAdvanced() {
         int visibility = binding.advancedContent.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE;
         binding.advancedContent.setVisibility(visibility);
-        binding.advancedChevron.setRotation(visibility == View.VISIBLE ? 180f : 0f);
+        binding.advancedChevron.animate().rotation(visibility == View.VISIBLE ? 180f : 0f)
+                .setDuration(150).start();
+        binding.advancedHeader.setContentDescription(getString(visibility == View.VISIBLE
+                ? R.string.proxy_advanced_expanded : R.string.proxy_advanced_collapsed));
     }
 
     private void hideTestResult() {
@@ -495,10 +705,30 @@ public class ProfileEditorFragment extends Fragment {
         }
     }
 
+    private boolean isEndpointFailure(String message) {
+        return message.startsWith("Cannot reach") || message.startsWith("Unable to reach");
+    }
+
+    private String connectionMessage(String raw) {
+        if (BuildConfig.DEBUG) return raw;
+        String message = raw == null ? "" : raw.toLowerCase(java.util.Locale.ROOT);
+        if (message.contains("fingerprint")) return getString(R.string.proxy_editor_certificate_changed);
+        if (message.contains("rejected authentication") || message.contains("credentials"))
+            return getString(R.string.proxy_editor_login_failed);
+        if (message.contains("timed out")) return getString(R.string.proxy_editor_timeout);
+        if (message.contains("https test site")) return getString(R.string.proxy_editor_connection_failed);
+        if (message.contains("certificate") || message.contains("tls"))
+            return getString(R.string.proxy_editor_certificate_failed);
+        return getString(R.string.proxy_editor_connection_failed);
+    }
+
     private void showTestResult(boolean success, String message) {
         binding.testResultCard.setVisibility(View.VISIBLE);
-        binding.testResultTitle.setText(success ? R.string.test_success_title : R.string.test_failed_title);
+        binding.testResultTitle.setText(success
+                ? (BuildConfig.DEBUG ? R.string.test_success_title : R.string.proxy_editor_test_connected)
+                : R.string.test_failed_title);
         binding.testResultBody.setText(message);
+        binding.testResultBody.setVisibility(success && !BuildConfig.DEBUG ? View.GONE : View.VISIBLE);
     }
 
     private void updateField(com.google.android.material.textfield.TextInputEditText editText, String value) {

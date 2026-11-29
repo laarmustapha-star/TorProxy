@@ -241,10 +241,12 @@ public class MainActivity extends AppCompatActivity implements
     }
 
     private void openOutsideProfile(Intent intent) {
-        String id = intent.getStringExtra("outside_profile");
+        if (intent == null) return;
+        String id = com.example.proxyclient.service.OutsideStop.consumeResumeToken(
+                intent.getStringExtra("outside_resume_token"));
+        intent.removeExtra("outside_resume_token");
         if (pages != null && id != null && !id.isEmpty()) {
-            intent.removeExtra("outside_profile");
-            pages.openOutsideProfile(id, intent.getIntExtra("outside_port", 0));
+            pages.openOutsideProfile(id, 0);
         }
     }
 
@@ -485,13 +487,28 @@ public class MainActivity extends AppCompatActivity implements
         }
         List<String> selectedPackages = draft.allowedApps == null ? new ArrayList<>() : new ArrayList<>(draft.allowedApps);
         AllowedAppsAdapter adapter = new AllowedAppsAdapter(getLayoutInflater(), new ArrayList<>());
+        androidx.appcompat.app.AppCompatDialog picker = new androidx.appcompat.app.AppCompatDialog(this);
+        picker.supportRequestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        picker.setContentView(dialogView);
+        View save = dialogView.findViewById(R.id.appPickerSave);
+        save.setEnabled(false);
+        clearButton.setEnabled(false);
+        save.setOnClickListener(v -> {
+            viewModel.updateAllowedApps(adapter.selectedPackages());
+            picker.dismiss();
+        });
+        dialogView.findViewById(R.id.appPickerCancel).setOnClickListener(v -> picker.dismiss());
         listView.setAdapter(adapter);
         summary.setText(R.string.loading_apps);
 
         new Thread(() -> {
             List<AllowedAppEntry> entries = buildAllowedApps(selectedPackages);
             runOnUiThread(() -> {
+                if (!picker.isShowing() || isFinishing() || isDestroyed()) return;
                 adapter.setEntries(entries);
+                adapter.applyFilter(searchInput.getText() == null ? "" : searchInput.getText().toString());
+                save.setEnabled(true);
+                clearButton.setEnabled(true);
                 adapter.updateSummary(summary);
             });
         }).start();
@@ -515,18 +532,14 @@ public class MainActivity extends AppCompatActivity implements
             }
         });
 
-        new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.allowed_apps_title)
-                .setMessage(draft.splitTunnelMode.equals(SplitTunnelMode.EXCLUDE_SELECTED)
-                        ? R.string.allowed_apps_hint_exclude
-                        : R.string.allowed_apps_hint)
-                .setView(dialogView)
-                .setPositiveButton(R.string.save_selection, (dialog, which) -> {
-                    viewModel.updateAllowedApps(adapter.selectedPackages());
-                    Toast.makeText(this, R.string.settings_saved, Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        picker.show();
+        android.view.Window window = picker.getWindow();
+        if (window != null) {
+            window.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+        }
     }
 
     private List<AllowedAppEntry> buildAllowedApps(List<String> selectedPackages) {

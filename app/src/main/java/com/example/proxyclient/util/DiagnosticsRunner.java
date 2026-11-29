@@ -64,17 +64,11 @@ public final class DiagnosticsRunner {
                 ignoringBattery ? "Battery optimisation is already disabled for the app." : "Battery optimisation may interrupt background reconnects.",
                 ignoringBattery ? "" : "Open battery settings and exclude the app for longer sessions."));
 
-        boolean lockdownReady = !settings.killSwitchEnabled || settings.strictKillSwitchEnabled;
-        checks.add(new Check("Leak protection", settings.killSwitchEnabled ? (lockdownReady ? Level.PASS : Level.WARN) : Level.WARN,
-                settings.killSwitchEnabled
-                        ? (settings.strictKillSwitchEnabled
-                            ? "Strict leak guard is enabled. Pair it with system Always-on VPN for the strongest protection."
-                            : "Standard leak guard is enabled."
-                        )
-                        : "Leak guard is turned off.",
-                settings.killSwitchEnabled
-                        ? "For true platform-level blocking, enable Always-on VPN and Block connections without VPN in Android VPN settings."
-                        : "Turn on leak guard in Settings before production use."));
+        Boolean lockdown = com.example.proxyclient.service.ProxyVpnService.observedSystemLockdown();
+        checks.add(new Check("Android VPN lockdown", Boolean.TRUE.equals(lockdown) ? Level.PASS : Level.WARN,
+                lockdown == null ? "Android lockdown could not be verified."
+                        : lockdown ? "Android VPN lockdown is active." : "Android VPN lockdown is off.",
+                Boolean.TRUE.equals(lockdown) ? "" : "Verify Always-on VPN and blocking in Android VPN settings."));
 
         int failures = 0;
         int warnings = 0;

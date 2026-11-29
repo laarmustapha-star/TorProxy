@@ -18,6 +18,19 @@ import com.example.proxyclient.data.SettingsRepository;
 public final class OutsideStop {
     private static OutsideStop current;
     private static int visibleActivities;
+    private static String pendingResumeToken;
+    private static String pendingResumeProfile;
+    private static long pendingResumeDeadline;
+
+    /** UI thread only. Public launcher extras never supply a profile or port. */
+    public static String consumeResumeToken(String token) {
+        if (token == null || !token.equals(pendingResumeToken)) return null;
+        String profile = android.os.SystemClock.elapsedRealtime() <= pendingResumeDeadline
+                ? pendingResumeProfile : null;
+        pendingResumeToken = null;
+        pendingResumeProfile = null;
+        return profile;
+    }
     public static void activityVisibility(int delta) {
         visibleActivities = Math.max(0, visibleActivities + delta);
         if (current != null) current.refresh();
@@ -124,7 +137,6 @@ public final class OutsideStop {
             return;
         }
         String id = prefs.getString("outside_last_profile", "");
-        int port = prefs.getInt("outside_next_port", 0);
         if (id.isEmpty() || button == null) return;
         ImageButton source = button;
         loadingLast = true;
@@ -136,18 +148,14 @@ public final class OutsideStop {
                     com.example.proxyclient.security.SecretStore secrets = new com.example.proxyclient.security.SecretStore(context);
                     draft = com.example.proxyclient.ui.ProfileDraft.fromEntity(entity, secrets.getUsername(id), secrets.getPassword(id));
                     draft.allowedApps = new com.example.proxyclient.util.SplitTunnelStore(context).getAllowedApps(id);
-                    if (port >= 10000 && port <= 20000 && draft.name != null
-                            && draft.name.trim().toLowerCase(java.util.Locale.ROOT).startsWith("dataimpulse")) {
-                        draft.port = String.valueOf(port);
-                    }
+
                 }
             } catch (RuntimeException ignored) { draft = null; }
             com.example.proxyclient.ui.ProfileDraft ready = draft;
             main.post(() -> {
                 loadingLast = false;
                 if (button != source || !controller.canStartConnect()
-                        || !id.equals(prefs.getString("outside_last_profile", ""))
-                        || port != prefs.getInt("outside_next_port", 0)) return;
+                        || !id.equals(prefs.getString("outside_last_profile", ""))) return;
                 if (ready == null) { tip(R.string.overlay_profile_unavailable); return; }
                 if (android.net.VpnService.prepare(context) != null) { openForPermission(); return; }
                 try {
@@ -166,10 +174,12 @@ public final class OutsideStop {
 
     private void openForPermission() {
         if (controller.getCurrentSnapshot().state.isActive()) return;
+        pendingResumeToken = java.util.UUID.randomUUID().toString();
+        pendingResumeProfile = prefs.getString("outside_last_profile", "");
+        pendingResumeDeadline = android.os.SystemClock.elapsedRealtime() + 15_000L;
                 android.content.Intent open = new android.content.Intent(context, com.example.proxyclient.ui.MainActivity.class)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                        .putExtra("outside_profile", prefs.getString("outside_last_profile", ""))
-                        .putExtra("outside_port", prefs.getInt("outside_next_port", 0));
+                        .putExtra("outside_resume_token", pendingResumeToken);
                 context.startActivity(open);
     }
 

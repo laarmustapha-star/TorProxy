@@ -24,6 +24,25 @@ public final class Validators {
         return null;
     }
 
+    public static String validateOptionalTlsServerName(String value) {
+        if (value == null || value.trim().isEmpty()) return null;
+        try {
+            String dnsName = java.net.IDN.toASCII(value.trim(), java.net.IDN.USE_STD3_ASCII_RULES);
+            if (!dnsName.endsWith(".") && dnsName.length() <= 253 && dnsName.contains(".")
+                    && !dnsName.matches("[0-9.]+")) return null;
+        } catch (IllegalArgumentException ignored) {
+        }
+        return "Enter the provider’s TLS hostname without a scheme, wildcard, or port.";
+    }
+
+    public static String tlsIdentity(String endpoint, String override) {
+        if (override == null || override.trim().isEmpty()) return endpoint;
+        if (validateOptionalTlsServerName(override) != null) {
+            throw new IllegalArgumentException("Invalid TLS server name");
+        }
+        return java.net.IDN.toASCII(override.trim(), java.net.IDN.USE_STD3_ASCII_RULES);
+    }
+
     public static String validatePort(String value) {
         if (value == null || value.trim().isEmpty()) {
             return "Enter a valid port (1–65535)";

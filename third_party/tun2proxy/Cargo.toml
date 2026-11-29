@@ -50,6 +50,9 @@ socks5-impl = { version = "0.7", default-features = false, features = [
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+ring = "0.17"
+webpki-roots = "1"
 tproxy-config = { version = "^7.0.2", default-features = false }
 tun = { version = "0.8", features = ["async"] }
 udp-stream = { version = "0.0.12", default-features = false }
