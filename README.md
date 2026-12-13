@@ -1,55 +1,64 @@
 # TorProxy
 
-TorProxy is an Android VPN-based proxy client. The Android application uses the
-platform `VpnService` API and a Rust native engine to process traffic from its
-VPN interface through the proxy engine.
+TorProxy is an Android VPN proxy client built with Java and a Rust native
+engine. The Android application uses Android's `VpnService` API. The native
+engine is compiled as `libproxyengine.so` and accessed from the application
+through JNI.
 
-> **Project status:** This repository contains an Android application and a
-> Rust/JNI native engine. Build and runtime behavior should be verified on a
-> target device before relying on it. This README does not claim an independent
-> security audit or production certification.
+## Project structure
 
-## Project layout
+- `app/` - Android application source, resources and build configuration.
+- `native/engine-rs/` - Rust native proxy engine.
+- `third_party/tun2proxy/` - Patched tun2proxy Rust source.
+- `third_party/ipstack/` - Rust networking source used by the native engine.
+- `scripts/build_native_android.sh` - Native Android build script for Linux and macOS.
+- `scripts/build_native_android.ps1` - Native Android build script for Windows.
+- `scripts/native_provenance.py` - Native source fingerprint and library verification.
+- `shutdown-test/` - Rust shutdown test project.
 
-| Path | Purpose |
+## Build configuration
+
+| Component | Configuration |
 | --- | --- |
-| `app/` | Android application, UI, VPN service, data and security code |
-| `native/engine-rs/` | Rust native engine exposed to Android through JNI |
-| `third_party/tun2proxy/` | Patched tun2proxy source used by the native engine |
-| `third_party/ipstack/` | Vendored Rust networking dependency |
-| `scripts/build_native_android.sh` | Native Android build script for Linux/macOS |
-| `scripts/build_native_android.ps1` | Native Android build script for Windows |
-| `scripts/native_provenance.py` | Native source/binary fingerprint and verification |
-| `shutdown-test/` | Rust shutdown test project |
+| Android application ID | `com.holalaa.torproxy` |
+| Version name | `1.6.0` |
+| Version code | `6` |
+| Minimum Android SDK | `26` |
+| Compile SDK | `36` |
+| Target SDK | `36` |
+| Java compatibility | `17` |
+| Android NDK | `26.3.11579264` |
+| Rust engine | `proxyengine 0.4.0` |
+| tun2proxy | `0.7.19-torproxy.1` |
 
-## Technology
+## Native Android architectures
 
-- Android application built with Gradle and Java 17 compatibility.
-- Android SDK compile/target level: 36; minimum Android API: 26.
-- Android NDK: `26.3.11579264`.
-- Rust native library compiled as `libproxyengine.so`.
-- JNI bridge between the Android application and Rust engine.
-- Native Android ABI targets: `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
-- Native build checks include source fingerprints, library hashes, ELF architecture,
-  engine version, and 16 KiB load-segment alignment for 64-bit outputs.
+The native build script builds the Rust engine for these Android ABIs:
 
-## Build prerequisites
+- `arm64-v8a`
+- `armeabi-v7a`
+- `x86`
+- `x86_64`
 
-Install and configure:
+The native build script uses the Android NDK LLVM toolchain and Rust Android
+targets. It places the resulting `libproxyengine.so` files in
+`app/src/main/jniLibs/`.
 
-1. Android Studio or the Android command-line tools.
-2. Android SDK Platform 36 and Android Build Tools.
-3. Android NDK `26.3.11579264`.
-4. JDK 17 or a compatible JDK supported by the installed Android Gradle Plugin.
-5. Rust and `rustup`.
-6. Python 3.
+## Build requirements
 
-The native build script expects the Android SDK path in `ANDROID_HOME` or
-`ANDROID_SDK_ROOT`. Alternatively, the repository root may contain a local
-`local.properties` file with an `sdk.dir` entry. Keep machine-specific
-configuration and credentials out of version control.
+The build configuration uses:
 
-Install the Android Rust targets:
+- JDK 17
+- Android SDK Platform 36
+- Android NDK `26.3.11579264`
+- Rust and `rustup`
+- Python 3
+
+The Android SDK location is read from `ANDROID_HOME`,
+`ANDROID_SDK_ROOT`, or the `sdk.dir` entry in the repository's
+`local.properties` file.
+
+Install the Rust Android targets:
 
 ```bash
 rustup target add aarch64-linux-android
@@ -58,76 +67,43 @@ rustup target add x86_64-linux-android
 rustup target add i686-linux-android
 ```
 
-## Build
+## Build commands
 
-From the repository root on Linux or macOS:
+Build the debug APK:
 
 ```bash
-chmod +x gradlew scripts/build_native_android.sh
 ./gradlew :app:assembleDebug
 ```
 
-The Gradle configuration invokes the native build and verification tasks for
-the configured debug build. To build a release APK:
+Build the release APK:
 
 ```bash
 ./gradlew :app:assembleRelease
 ```
 
-The Windows native build is wired to
-`scripts/build_native_android.ps1`; run Gradle from a configured Windows
-Android/Rust development environment.
+The Gradle configuration runs the native build and native library verification
+tasks as part of the configured Android build tasks.
 
 ## Native library verification
 
-After building, verify the packaged native libraries and their provenance:
+Run the verification script from the repository root:
 
 ```bash
 python3 scripts/native_provenance.py verify .
 ```
 
-The verification expects all four ABI libraries under
-`app/src/main/jniLibs/` and a matching build receipt at
-`app/src/main/jniLibs/torproxy-native-build.json`. If source files change,
-rebuild the native libraries to refresh the receipt. Do not treat an old
-prebuilt library as equivalent to a build from the current source.
+The script checks the native source fingerprint, the four ABI libraries,
+their SHA-256 hashes, ELF architecture, engine version and 16 KiB ELF load
+segment alignment for 64-bit libraries. It compares these values with the
+build receipt at:
 
-## Android permissions and VPN behavior
+```
+app/src/main/jniLibs/torproxy-native-build.json
+```
 
-The manifest declares network access, network-state access, foreground-service,
-notification, boot-receiver, and VPN-service components. Android displays its
-system VPN consent flow when an application requests VPN access. Review the
-permissions and VPN behavior on-device and grant access only when you intend
-to route traffic through the app.
+## Android VPN components
 
-A VPN-based proxy can affect network connectivity and the visibility of traffic
-to network operators. Use trusted proxy endpoints, protect proxy credentials,
-and understand the privacy and logging policies of any proxy provider you use.
-A VPN connection alone does not guarantee anonymity, prevent tracking, or
-provide end-to-end encryption for applications.
-
-## Testing
-
-Before distributing a build:
-
-- Build and install on each Android version and device class you intend to support.
-- Test VPN permission approval and revocation.
-- Test connect, disconnect, app restart, and device reboot behavior.
-- Check behavior when the proxy endpoint is unavailable or the network changes.
-- Verify native libraries with the provenance script after every native rebuild.
-- Review logs for sensitive data before sharing diagnostic output.
-
-## Contributing
-
-Contributions are welcome. For changes involving the native engine, include
-the relevant build and verification results. Avoid committing generated
-credentials, signing keys, local SDK paths, private proxy endpoints, or other
-secrets. Open an issue to discuss substantial changes before submitting a
-pull request.
-
-## License and third-party notices
-
-Check the repository and vendored dependency license files before redistributing
-the application or native components. Preserve the applicable copyright and
-license notices for third-party code. No single project-wide license is stated
-here unless and until one is added to the repository.
+The Android manifest declares the `ProxyVpnService` VPN service,
+`BootReceiver` receiver and `MainActivity` launcher activity. It also
+declares the network, foreground service, notification, boot completed,
+Wi-Fi state and system alert window permissions.
